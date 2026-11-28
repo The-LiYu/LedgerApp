@@ -240,7 +240,7 @@ private fun TrendCard(
             "较上月 $arrow ${if (pct < 0) -pct else pct}%　上月 ${formatMoney(prevExpense)}"
         }
     }
-    val diffUp = thisExpense > prevExpense
+    val diffUp = prevExpense > 0L && thisExpense > prevExpense
     val isCurrent = month == YearMonth.now()
 
     Surface(
@@ -269,21 +269,21 @@ private fun TrendCard(
             }
             Spacer(Modifier.height(10.dp))
             Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.Bottom
+                modifier = Modifier.fillMaxWidth().height(68.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 series.forEach { (m, cents) ->
                     val h = if (max <= 0L) 3f else (cents.toFloat() / max.toFloat())
                     val isLast = m == month
                     Column(
-                        modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height((44f * h).coerceAtLeast(3f).dp)
+                                .height((44f * h).coerceIn(3f, 44f).dp)
                                 .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
                                 .background(
                                     if (isLast) MaterialTheme.colorScheme.primary
@@ -295,7 +295,8 @@ private fun TrendCard(
                             text = "${m.monthValue}月",
                             style = MaterialTheme.typography.labelSmall,
                             color = if (isLast) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.onSurfaceVariant
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
                         )
                     }
                 }
