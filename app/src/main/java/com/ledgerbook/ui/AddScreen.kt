@@ -145,7 +145,7 @@ fun AddScreen(
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -155,15 +155,15 @@ fun AddScreen(
             TypeTab("收入", type == TYPE_INCOME, Modifier.weight(1f)) { type = TYPE_INCOME }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(8.dp))
 
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 1.dp
         ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)) {
                 Text(
                     text = if (type == TYPE_EXPENSE) "支出金额" else "收入金额",
                     style = MaterialTheme.typography.labelMedium,
@@ -173,14 +173,14 @@ fun AddScreen(
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         text = "¥",
-                        fontSize = 24.sp,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(bottom = 8.dp, end = 4.dp)
+                        modifier = Modifier.padding(bottom = 4.dp, end = 4.dp)
                     )
                     Text(
                         text = amount.ifEmpty { "0" },
-                        fontSize = 40.sp,
+                        fontSize = 30.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
@@ -201,7 +201,7 @@ fun AddScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -226,7 +226,7 @@ fun AddScreen(
             Spacer(Modifier.height(2.dp))
             cats.chunked(4).forEach { row ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     row.forEach { cat ->
@@ -240,9 +240,9 @@ fun AddScreen(
                 }
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(2.dp))
             Text("日期与备注", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -265,11 +265,11 @@ fun AddScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp)
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         // 键盘
-        Column(modifier = Modifier.padding(bottom = 8.dp)) {
+        Column(modifier = Modifier.padding(bottom = 6.dp)) {
             listOf(
                 listOf("1", "2", "3"),
                 listOf("4", "5", "6"),
@@ -277,7 +277,7 @@ fun AddScreen(
                 listOf(".", "0", "⌫")
             ).forEach { row ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     row.forEach { key ->
@@ -285,11 +285,11 @@ fun AddScreen(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
+                    .height(44.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.primary)
                     .clickable { save() },
@@ -298,11 +298,11 @@ fun AddScreen(
                 Text(
                     text = if (initial == null) "保存" else "保存修改",
                     color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
         }
     }
 
@@ -336,7 +336,7 @@ private fun TypeTab(text: String, selected: Boolean, modifier: Modifier = Modifi
     val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
-            .height(44.dp)
+            .height(36.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .clickable(onClick = onClick),
@@ -358,14 +358,14 @@ private fun CatCell(cat: Category, selected: Boolean, modifier: Modifier = Modif
         tonalElevation = if (selected) 0.dp else 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp),
+            modifier = Modifier.padding(vertical = 7.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(cat.emoji, fontSize = 22.sp)
-            Spacer(Modifier.height(4.dp))
+            Text(cat.emoji, fontSize = 17.sp)
+            Spacer(Modifier.height(2.dp))
             Text(
                 cat.name,
-                fontSize = 13.sp,
+                fontSize = 12.sp,
                 color = fg,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1
@@ -393,12 +393,13 @@ private fun PillButton(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun KeyButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier = modifier
-            .height(50.dp)
+            .height(44.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
+
