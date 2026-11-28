@@ -133,7 +133,15 @@ fun AppRoot() {
                     repo = repo,
                     month = month,
                     refresh = refresh,
-                    onMonthChange = { month = it }
+                    onMonthChange = { month = it },
+                    onEdit = {
+                        editing = it
+                        tab = 0
+                    },
+                    onChanged = {
+                        refresh += 1
+                        syncNow()
+                    }
                 )
 
                 else -> SearchScreen(

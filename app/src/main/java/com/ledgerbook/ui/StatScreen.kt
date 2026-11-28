@@ -12,16 +12,21 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,19 +39,28 @@ import com.ledgerbook.data.CatStat
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
+import com.ledgerbook.model.Tx
 import java.time.YearMonth
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatScreen(
     repo: LedgerRepo,
     month: YearMonth,
     refresh: Int,
-    onMonthChange: (YearMonth) -> Unit
+    onMonthChange: (YearMonth) -> Unit,
+    onEdit: (Tx) -> Unit,
+    onChanged: () -> Unit
 ) {
     var statType by remember { mutableIntStateOf(TYPE_EXPENSE) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
     val stats = remember(month, refresh, statType) { repo.categoryStats(monthKey(month), statType) }
     val statTotal = stats.sumOf { it.sumCents }
+
+    // 点某个分类 -> 底部弹出这个分类本月所有账目
+    var detailCat by remember { mutableStateOf<CatStat?>(null) }
+    var selected by remember { mutableStateOf<Tx?>(null) }
+    var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         MonthBar(month, onMonthChange)
@@ -78,8 +92,14 @@ fun StatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) { statType = TYPE_EXPENSE }
-            StatTab("收入分类", statType == TYPE_INCOME, Modifier.weight(1f)) { statType = TYPE_INCOME }
+            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) {
+                statType = TYPE_EXPENSE
+                detailCat = null
+            }
+            StatTab("收入分类", statType == TYPE_INCOME, Modifier.weight(1f)) {
+                statType = TYPE_INCOME
+                detailCat = null
+            }
         }
 
         LazyColumn(
@@ -91,9 +111,90 @@ fun StatScreen(
                 item { EmptyHint("这个月还没有${if (statType == TYPE_EXPENSE) "支出" else "收入"}记录") }
             }
             items(stats, key = { it.category }) { s ->
-                CatBarRow(s, statTotal)
+                CatBarRow(s, statTotal) { detailCat = s }
             }
         }
+    }
+
+    val cat = detailCat
+    if (cat != null) {
+        val rows = remember(cat.category, month, refresh, statType) {
+            repo.listCategoryMonth(monthKey(month), statType, cat.category)
+        }
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { detailCat = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${emojiOf(cat.category)} ${cat.category}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = "${rows.size} 笔 · ${formatMoney(rows.sumOf { it.amountCents })}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "${monthLabel(month)} · 点开可编辑或删除",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 430.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    contentPadding = PaddingValues(bottom = 18.dp)
+                ) {
+                    if (rows.isEmpty()) {
+                        item { EmptyHint("这个分类本月没有记录了", "🗂") }
+                    }
+                    items(rows, key = { it.id }) { tx ->
+                        TxRow(tx, showDay = true) { selected = tx }
+                    }
+                }
+            }
+        }
+    }
+
+    val tx = selected
+    if (tx != null) {
+        TxDetailDialog(
+            tx = tx,
+            onEdit = {
+                selected = null
+                detailCat = null
+                onEdit(tx)
+            },
+            onDelete = {
+                selected = null
+                confirmDelete = tx
+            },
+            onClose = { selected = null }
+        )
+    }
+
+    val pendingDelete = confirmDelete
+    if (pendingDelete != null) {
+        TxDeleteDialog(
+            tx = pendingDelete,
+            onConfirm = {
+                repo.delete(pendingDelete.id)
+                confirmDelete = null
+                // 删完这一笔如果分类空了，把面板也收起来，避免看到空列表
+                if (detailCat?.category == pendingDelete.category &&
+                    repo.categoryStats(monthKey(month), pendingDelete.type)
+                        .none { it.category == pendingDelete.category }
+                ) {
+                    detailCat = null
+                }
+                onChanged()
+            },
+            onCancel = { confirmDelete = null }
+        )
     }
 }
 
@@ -123,10 +224,16 @@ private fun StatTab(text: String, selected: Boolean, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun CatBarRow(s: CatStat, total: Long) {
+private fun CatBarRow(s: CatStat, total: Long, onClick: () -> Unit) {
     val ratio = if (total <= 0L) 0f else (s.sumCents.toFloat() / total.toFloat()).coerceIn(0.02f, 1f)
     val pct = if (total <= 0L) 0 else ((s.sumCents * 100) / total).toInt()
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp, horizontal = 6.dp)
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

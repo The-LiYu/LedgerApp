@@ -50,7 +50,9 @@ class CategoryStore(context: Context) {
 
     /** 预置 + 自定义，按用户保存的顺序排好；没排到的名字接在末尾。 */
     fun merged(type: Int, presets: List<Category>): List<Category> {
-        val base = presets + custom(type)
+        // 预置分类也可以删，删掉的记在 hidden 里，这里过滤掉；自定义不受影响
+        val hidden = hidden(type)
+        val base = presets.filterNot { it.name in hidden } + custom(type)
         val order = order(type)
         if (order.isEmpty()) return base
         val byName = base.associateBy { it.name }
@@ -74,6 +76,8 @@ class CategoryStore(context: Context) {
         if (name.isEmpty()) return "名字不能为空"
         if (name.length > 8) return "名字最多 8 个字"
         if (custom(type).any { it.name == name }) return "这个分类已经有了"
+        // 之前删掉的预置分类，同名再加回来就当恢复，不再算「隐藏」
+        if (name in hidden(type)) saveHidden(type, hidden(type) - name)
         val list = custom(type).toMutableList()
         list.add(Category(name, emoji.ifBlank { EMOJI_DEFAULT }))
         saveCustom(type, list)
@@ -83,10 +87,20 @@ class CategoryStore(context: Context) {
         return null
     }
 
-    fun remove(type: Int, name: String, presets: List<Category>) {
-        if (presets.any { it.name == name }) return // 预置分类不给删
-        saveCustom(type, custom(type).filterNot { it.name == name })
+    /** 删除分类：预置的只是隐藏（可恢复），自定义的直接移除；至少留一个分类。 */
+    fun remove(type: Int, name: String, presets: List<Category>): String? {
+        if (merged(type, presets).size <= 1) return "至少要留一个分类"
+        if (presets.any { it.name == name }) {
+            saveHidden(type, hidden(type) + name)
+            // 顺带清掉同名的自定义，避免「删了又冒出来」
+            if (custom(type).any { it.name == name }) {
+                saveCustom(type, custom(type).filterNot { it.name == name })
+            }
+        } else {
+            saveCustom(type, custom(type).filterNot { it.name == name })
+        }
         saveOrder(type, order(type).filterNot { it == name })
+        return null
     }
 
     /** 在合并后的整张表里把某个分类上移（delta = -1）或下移（delta = +1）。 */
@@ -102,6 +116,11 @@ class CategoryStore(context: Context) {
 
     fun resetOrder(type: Int) {
         prefs.edit().remove(orderKey(type)).apply()
+    }
+
+    /** 恢复默认：清掉排序和「删掉的预置分类」，回到出厂的整套分类。 */
+    fun resetAll(type: Int) {
+        prefs.edit().remove(orderKey(type)).remove(hiddenKey(type)).apply()
     }
 
     // ---------- 存 ----------
@@ -128,9 +147,28 @@ class CategoryStore(context: Context) {
         prefs.edit().putString(orderKey(type), arr.toString()).apply()
     }
 
+    /** 被删除的预置分类名字。 */
+    private fun hidden(type: Int): Set<String> {
+        val raw = prefs.getString(hiddenKey(type), null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { arr.optString(it, "").takeIf { s -> s.isNotBlank() } }.toSet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun saveHidden(type: Int, names: Set<String>) {
+        val arr = JSONArray()
+        names.forEach { arr.put(it) }
+        prefs.edit().putString(hiddenKey(type), arr.toString()).apply()
+    }
+
     private fun customKey(type: Int) = "custom_" + typeName(type)
 
     private fun orderKey(type: Int) = "order_" + typeName(type)
+
+    private fun hiddenKey(type: Int) = "hidden_" + typeName(type)
 
     private fun typeName(type: Int) =
         if (type == TYPE_EXPENSE) "expense" else if (type == TYPE_INCOME) "income" else "other"

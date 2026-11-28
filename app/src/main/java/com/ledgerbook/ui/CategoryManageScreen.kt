@@ -45,8 +45,8 @@ import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 
 /**
- * 分类管理页：新建（名字 + 图标，可点常用建议一键填好）、删除自定义分类、
- * 对「预置 + 自定义」整张表做上下移动排序。
+ * 分类管理页：新建（名字 + 图标，可点常用建议一键填好）、删除分类（预置的也能删，
+ * 删掉的记在本地「隐藏」名单里，可用「恢复默认」一键找回）、对整张表做上下移动排序。
  */
 @Composable
 fun CategoryManageScreen(
@@ -64,7 +64,6 @@ fun CategoryManageScreen(
     var error by remember(type) { mutableStateOf<String?>(null) }
 
     val cats = remember(type, tick) { store.merged(type, presets) }
-    val customNames = remember(type, tick) { store.custom(type).map { it.name }.toSet() }
 
     fun changed() {
         tick += 1
@@ -87,8 +86,8 @@ fun CategoryManageScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { store.resetOrder(type); changed() }) {
-                Text("默认顺序", style = MaterialTheme.typography.labelSmall,
+            TextButton(onClick = { store.resetAll(type); changed() }) {
+                Text("恢复默认", style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -218,7 +217,6 @@ fun CategoryManageScreen(
             Spacer(Modifier.height(8.dp))
 
             cats.forEachIndexed { index, cat ->
-                val isCustom = cat.name in customNames
                 Surface(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                     shape = RoundedCornerShape(14.dp),
@@ -235,11 +233,6 @@ fun CategoryManageScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium
                             )
-                            Text(
-                                text = if (isCustom) "自定义" else "预置",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
                         ArrowButton("↑", enabled = index > 0) {
                             store.move(type, cat.name, -1, presets)
@@ -249,16 +242,17 @@ fun CategoryManageScreen(
                             store.move(type, cat.name, +1, presets)
                             changed()
                         }
-                        if (isCustom) {
-                            TextButton(onClick = {
-                                store.remove(type, cat.name, presets)
+                        TextButton(onClick = {
+                            val err = store.remove(type, cat.name, presets)
+                            if (err == null) {
+                                Toast.makeText(context, "已删除「${cat.name}」", Toast.LENGTH_SHORT).show()
                                 changed()
-                            }) {
-                                Text("删除", color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.labelLarge)
+                            } else {
+                                Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
                             }
-                        } else {
-                            Spacer(Modifier.width(52.dp))
+                        }) {
+                            Text("删除", color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -266,7 +260,7 @@ fun CategoryManageScreen(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "排序只改本机这一页的显示顺序，不影响已经记下的账目；预置分类不能删。",
+                text = "排序只改本机这一页的显示顺序，不影响已经记下的账目；删掉的分类随时能用右上角「恢复默认」找回来。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Start
@@ -353,3 +347,4 @@ private fun ArrowButton(symbol: String, enabled: Boolean, onClick: () -> Unit) {
         )
     }
 }
+

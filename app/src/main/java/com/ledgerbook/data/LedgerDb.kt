@@ -118,6 +118,13 @@ class LedgerRepo(private val helper: LedgerDb) {
     fun listMonth(monthPrefix: String): List<Tx> =
         queryRows("deleted = 0 AND day LIKE ?", arrayOf("$monthPrefix%"))
 
+    /** 某个月里某个分类的全部账目（统计页点分类用）。 */
+    fun listCategoryMonth(monthPrefix: String, type: Int, category: String): List<Tx> =
+        queryRows(
+            "deleted = 0 AND type = ? AND category = ? AND day LIKE ?",
+            arrayOf(type.toString(), category, "$monthPrefix%")
+        )
+
     /** query 为空时按类型过滤；type 为 null 时不过滤类型。 */
     fun search(query: String, type: Int?): List<Tx> {
         val conditions = mutableListOf("deleted = 0")
