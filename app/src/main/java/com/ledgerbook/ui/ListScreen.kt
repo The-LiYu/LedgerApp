@@ -48,6 +48,7 @@ fun ListScreen(
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
     val groups = remember(month, refresh) { txs.groupBy { it.day }.toList() }
     var selected by remember { mutableStateOf<Tx?>(null) }
+    var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         MonthBar(month, onMonthChange)
@@ -109,14 +110,54 @@ fun ListScreen(
             dismissButton = {
                 Row {
                     TextButton(onClick = {
-                        repo.delete(tx.id)
                         selected = null
-                        onChanged()
+                        confirmDelete = tx
                     }) {
                         Text("删除", color = MaterialTheme.colorScheme.error)
                     }
                     TextButton(onClick = { selected = null }) { Text("关闭") }
                 }
+            }
+        )
+    }
+
+    // 删除前再确认一次，避免误触
+    val pendingDelete = confirmDelete
+    if (pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("删除这笔账？") },
+            text = {
+                Column {
+                    Text(
+                        text = "${emojiOf(pendingDelete.category)} ${pendingDelete.category}  " +
+                            (if (pendingDelete.isIncome) "+" else "-") + formatMoney(pendingDelete.amountCents),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = dayLabel(pendingDelete.day, withYear = true) +
+                            if (pendingDelete.note.isNotBlank()) " · ${pendingDelete.note}" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "删除后会同步到云端，无法恢复。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    repo.delete(pendingDelete.id)
+                    confirmDelete = null
+                    onChanged()
+                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = null }) { Text("取消") }
             }
         )
     }

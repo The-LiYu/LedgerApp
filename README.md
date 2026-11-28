@@ -6,8 +6,8 @@
 
 | 页面 | 能力 |
 | --- | --- |
-| 记一笔 | 支出/收入切换、分类九宫格、自绘数字键盘、日期（今天/昨天/任意日）、备注 |
-| 账单 | 按月份切换、按天分组、当日小计、月度支出/收入/结余汇总；右上角显示同步状态，点一下可手动同步 |
+| 记一笔 | 支出/收入切换、分类九宫格（预置 + 「＋ 自定义」新增/删除自定义分类）、自绘数字键盘、日期（今天/昨天/任意日）、备注 |
+| 账单 | 按月份切换、按天分组、当日小计、月度支出/收入/结余汇总；点条目可看详情、编辑、删除（有二次确认）；右上角显示同步状态，点一下可手动同步 |
 | 统计 | 本月结余大卡、支出/收入分类占比条形图（按分类色板着色） |
 | 搜索 | 关键词搜分类/备注，全部/支出/收入筛选 |
 
@@ -55,7 +55,8 @@ app/src/main/java/com/ledgerbook/
   ui/Common.kt           月份条、账目行等公共组件
   ui/Format.kt           金额/日期格式化、分类取色
   ui/Theme.kt            Material 3 主题（浅色 + 深色）
-  ui/Categories.kt       支出/收入分类表
+  ui/Categories.kt       支出/收入预置分类表
+  data/CategoryStore.kt  自定义分类存取（SharedPreferences）
 res/raw/ledger_cert.pem  服务器证书
 res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 ```
@@ -71,7 +72,7 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 #   .\gradlew.bat --no-daemon assembleDebug
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.1.0.apk`。
+产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.2.0.apk`。
 
 ## 说明
 
@@ -80,3 +81,9 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
 - 换 token：服务器 `sudo cat /opt/ledger/token`，同步改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包。
 - 换服务器/加域名：改 `API_BASE`，并相应更新 `network_security_config.xml` 与证书文件。
+
+## 更新日志
+
+- **1.2.0**：自定义分类（记一笔页「＋」新增/管理，预置分类之外可自建，存 SharedPreferences）；删除账目增加二次确认弹窗，并提示「删除后会同步到云端」。
+- **1.1.0**：接入云端同步（uuid、增量拉取、软删除墓碑、离线补传）、数据库 v2 迁移、自签证书单域名信任。
+- **1.0.0**：纯本地四页 MVP。
