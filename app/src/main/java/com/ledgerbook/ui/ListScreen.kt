@@ -39,6 +39,7 @@ import com.ledgerbook.data.Totals
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
 import com.ledgerbook.net.SyncState
+import java.time.LocalDate
 import java.time.YearMonth
 
 @Composable
@@ -56,6 +57,13 @@ fun ListScreen(
     val groups = remember(month, refresh) { txs.groupBy { it.day }.toList() }
     val context = LocalContext.current
     val budget = remember(refresh) { BudgetStore(context).monthly() }
+    // 预算日均：当月按「含今天在内的剩余天数」算，未来月按整月天数算，过去的月不显示
+    val thisMonth = YearMonth.now()
+    val remainingDays = when {
+        month == thisMonth -> month.lengthOfMonth() - LocalDate.now().dayOfMonth + 1
+        month > thisMonth -> month.lengthOfMonth()
+        else -> 0
+    }
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
@@ -66,6 +74,7 @@ fun ListScreen(
             BudgetBar(
                 budget = budget,
                 spent = totals.expenseCents,
+                remainingDays = remainingDays,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
             )
         }
@@ -120,8 +129,9 @@ fun ListScreen(
 }
 
 @Composable
-private fun BudgetBar(budget: Long, spent: Long, modifier: Modifier = Modifier) {
+private fun BudgetBar(budget: Long, spent: Long, remainingDays: Int, modifier: Modifier = Modifier) {
     val left = budget - spent
+    val perDay = if (remainingDays > 0) left / remainingDays else 0L
     val ratio = (spent.toFloat() / budget.toFloat()).coerceIn(0f, 1f)
     val barColor = when {
         spent > budget -> Color(0xFFC0553F)
@@ -152,6 +162,29 @@ private fun BudgetBar(budget: Long, spent: Long, modifier: Modifier = Modifier) 
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            if (remainingDays > 0) {
+                Spacer(Modifier.height(3.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (left >= 0)
+                            "剩 $remainingDays 天 · 每天最多 ${formatMoney(perDay)}"
+                        else
+                            "剩 $remainingDays 天 · 预算已花完，每天 ¥0",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else barColor
+                    )
+                    if (left < 0) {
+                        Text(
+                            text = "超支 ${formatMoney(-left)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = barColor
+                        )
+                    }
+                }
             }
             Spacer(Modifier.height(8.dp))
             Box(
