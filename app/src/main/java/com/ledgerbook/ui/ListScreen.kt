@@ -1,0 +1,192 @@
+package com.ledgerbook.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.ledgerbook.data.LedgerRepo
+import com.ledgerbook.data.Totals
+import com.ledgerbook.model.TYPE_INCOME
+import com.ledgerbook.model.Tx
+import com.ledgerbook.net.SyncState
+import java.time.YearMonth
+
+@Composable
+fun ListScreen(
+    repo: LedgerRepo,
+    month: YearMonth,
+    refresh: Int,
+    onMonthChange: (YearMonth) -> Unit,
+    onChanged: () -> Unit,
+    onEdit: (Tx) -> Unit,
+    onSync: () -> Unit = {}
+) {
+    val txs = remember(month, refresh) { repo.listMonth(monthKey(month)) }
+    val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
+    val groups = remember(month, refresh) { txs.groupBy { it.day }.toList() }
+    var selected by remember { mutableStateOf<Tx?>(null) }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        MonthBar(month, onMonthChange)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SummaryRow(totals, modifier = Modifier.weight(1f))
+        }
+        SyncBadge(onSync, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (groups.isEmpty()) {
+                item { EmptyHint("这个月还没有账目\n点下面「记一笔」开始吧") }
+            }
+            groups.forEach { (day, list) ->
+                item(key = "day-$day") { DayHeader(day, list) }
+                items(list, key = { it.id }) { tx ->
+                    TxRow(tx) { selected = tx }
+                }
+            }
+        }
+    }
+
+    val tx = selected
+    if (tx != null) {
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text("${emojiOf(tx.category)} ${tx.category}") },
+            text = {
+                Column {
+                    Text(
+                        text = (if (tx.type == TYPE_INCOME) "+" else "-") + formatMoney(tx.amountCents),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (tx.type == TYPE_INCOME) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
+                    if (tx.note.isNotBlank()) {
+                        Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    selected = null
+                    onEdit(tx)
+                }) { Text("编辑") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        repo.delete(tx.id)
+                        selected = null
+                        onChanged()
+                    }) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = { selected = null }) { Text("关闭") }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SyncBadge(onSync: () -> Unit, modifier: Modifier = Modifier) {
+    val syncing = SyncState.syncing
+    val pending = SyncState.pending
+    val text = when {
+        syncing -> "同步中…"
+        pending > 0 -> "${SyncState.status} · ${pending} 笔待上传"
+        else -> SyncState.status
+    }
+    Row(
+        modifier = modifier.fillMaxWidth().clickable(enabled = !syncing) { onSync() },
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "☁ " + text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SummaryRow(totals: Totals, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            SummaryCell("支出", totals.expenseCents, Modifier.weight(1f))
+            SummaryCell("收入", totals.incomeCents, Modifier.weight(1f))
+            SummaryCell("结余", totals.balanceCents, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun SummaryCell(label: String, cents: Long, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(2.dp))
+        Text(formatMoney(cents), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DayHeader(day: String, list: List<Tx>) {
+    val expense = list.filter { it.type != TYPE_INCOME }.sumOf { it.amountCents }
+    val income = list.filter { it.type == TYPE_INCOME }.sumOf { it.amountCents }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(dayLabel(day), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = buildString {
+                if (expense > 0) append("支 ${formatMoney(expense)}")
+                if (expense > 0 && income > 0) append("    ")
+                if (income > 0) append("收 ${formatMoney(income)}")
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 服务器没有域名，443 用的是 CN=IP 的自签证书；这里只对这一个 IP 信任内嵌证书 -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false"><host></domain>
+        <trust-anchors>
+            <certificates src="@raw/ledger_cert" />
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ledger" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/launcher_background</item>
+        <item name="android:statusBarColor">@color/launcher_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+    <color name="launcher_background">#F4F7F3</color>
+    <color name="ic_launcher_background">#2E6B4F</color>
+</resources>

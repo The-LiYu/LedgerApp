@@ -1,0 +1,21 @@
+[Unit]
+Description=Ledger API (fastapi + uvicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/opt/ledger
+Environment=LEDGER_DB=/opt/ledger/data/ledger.db
+Environment=LEDGER_TOKEN_FILE=/opt/ledger/token
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/ledger/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 3011 --workers 1
+Restart=always
+RestartSec=3
+MemoryMax=300M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,82 @@
+# 记账本（LedgerApp）
+
+原生 Android 记账 App：Kotlin + Jetpack Compose + Material 3，本地 SQLite 优先，联网时与自建云端 API 双向增量同步。
+
+## 功能
+
+| 页面 | 能力 |
+| --- | --- |
+| 记一笔 | 支出/收入切换、分类九宫格、自绘数字键盘、日期（今天/昨天/任意日）、备注 |
+| 账单 | 按月份切换、按天分组、当日小计、月度支出/收入/结余汇总；右上角显示同步状态，点一下可手动同步 |
+| 统计 | 本月结余大卡、支出/收入分类占比条形图（按分类色板着色） |
+| 搜索 | 关键词搜分类/备注，全部/支出/收入筛选 |
+
+## 数据与同步
+
+本地表 `tx(id, uuid, type, amount, category, note, day, created_at, updated_at, deleted, dirty)`，金额以「分」存整数；`uuid` 由客户端生成，是云端主键。
+
+同步策略（本地优先，可离线记账）：
+
+1. 进 App、保存一笔、删除一笔时触发同步；断网只是本地继续用，状态栏显示「离线 · n 笔待上传」。
+2. 先推：`dirty=1` 的行逐条上送，普通行走 `POST /tx`（按 uuid 幂等），删除行走 `DELETE /tx/{uuid}`。
+3. 后拉：按服务端 `updated_at` 水位增量拉 `GET /sync?since=`，合并规则是本地无则插入、云端更新更晚则覆盖、本地有未上传改动则保留本地。
+4. 删除是软删除（墓碑），保证多端都能收到「这条删了」。
+
+云端地址与 token 编译期注入，见 `app/build.gradle.kts` 的 `API_BASE` / `API_TOKEN`：
+
+```
+https://<host>/api/v1     # nginx 443 反代到本机 127.0.0.1:3011
+```
+
+服务器没有域名，443 用 CN=IP 的自签证书，App 通过 `res/xml/network_security_config.xml` 内嵌 `res/raw/ledger_cert.pem` 只信任这一张证书（不做全局信任放宽）。
+
+后端在 `server/`，与服务器 `/opt/ledger/` 同源：
+
+| 文件 | 作用 |
+| --- | --- |
+| `server/app/main.py` | FastAPI + sqlite3，Bearer Token 鉴权，`/health` `/sync` `POST /tx` `DELETE /tx/{uuid}` `/tx` `/stats` |
+| `server/requirements.txt` | fastapi / uvicorn |
+| `server/deploy/ledger-api.service` | systemd 单 worker，127.0.0.1:3011，内存上限 300M |
+| `server/ledger_cert.pem` | 服务器自签证书副本（App 内嵌用） |
+
+## 目录
+
+```
+app/src/main/java/com/ledgerbook/
+  MainActivity.kt        单 Activity + 底部导航 + 同步触发
+  model/Tx.kt            账目实体
+  data/LedgerDb.kt       SQLiteOpenHelper（v2 含同步列，带 v1→v2 迁移）+ LedgerRepo
+  net/Api.kt             HttpURLConnection 极简 REST 客户端
+  net/Sync.kt            同步引擎 + 同步状态
+  ui/AddScreen.kt        记一笔
+  ui/ListScreen.kt       账单（含云同步状态条）
+  ui/StatScreen.kt       统计
+  ui/SearchScreen.kt     搜索
+  ui/Common.kt           月份条、账目行等公共组件
+  ui/Format.kt           金额/日期格式化、分类取色
+  ui/Theme.kt            Material 3 主题（浅色 + 深色）
+  ui/Categories.kt       支出/收入分类表
+res/raw/ledger_cert.pem  服务器证书
+res/xml/network_security_config.xml  仅对该 IP 信任自签证书
+```
+
+## 构建
+
+```powershell
+.\build-apk.ps1
+# 手动：
+#   $env:JAVA_HOME="D:\Projects\同学录\Env\jdk-21"
+#   $env:ANDROID_HOME="D:\Projects\同学录\Env\android-sdk"
+#   $env:GRADLE_USER_HOME="D:\Projects\同学录\Env\gradle"
+#   .\gradlew.bat --no-daemon assembleDebug
+```
+
+产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.1.0.apk`。
+
+## 说明
+
+- 仍是 **debug 签名**，装手机自用没问题；长期分发要换正式 keystore。
+- minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
+- 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
+- 换 token：服务器 `sudo cat /opt/ledger/token`，同步改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包。
+- 换服务器/加域名：改 `API_BASE`，并相应更新 `network_security_config.xml` 与证书文件。

@@ -1,0 +1,268 @@
+package com.ledgerbook.data
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import com.ledgerbook.model.TYPE_INCOME
+import com.ledgerbook.model.Tx
+import java.util.UUID
+
+class LedgerDb(context: Context) :
+    SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE tx (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                uuid TEXT NOT NULL,
+                type INTEGER NOT NULL,
+                amount INTEGER NOT NULL,
+                category TEXT NOT NULL,
+                note TEXT NOT NULL DEFAULT '',
+                day TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                dirty INTEGER NOT NULL DEFAULT 1
+            )
+            """.trimIndent()
+        )
+        db.execSQL("CREATE UNIQUE INDEX idx_tx_uuid ON tx(uuid)")
+        db.execSQL("CREATE INDEX idx_tx_day ON tx(day)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            // 老版本只有本地账本，升级时补上同步所需的列，并让所有旧数据都标记待上传
+            db.execSQL("ALTER TABLE tx ADD COLUMN uuid TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE tx ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE tx ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE tx ADD COLUMN dirty INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_uuid ON tx(uuid)")
+
+            val rows = mutableListOf<Pair<Long, Long>>()
+            db.rawQuery("SELECT id, created_at FROM tx", null).use { c ->
+                while (c.moveToNext()) rows.add(c.getLong(0) to c.getLong(1))
+            }
+            rows.forEach { (id, createdAt) ->
+                val cv = ContentValues().apply {
+                    put("uuid", UUID.randomUUID().toString())
+                    put("updated_at", createdAt)
+                    put("dirty", 1)
+                }
+                db.update("tx", cv, "id=?", arrayOf(id.toString()))
+            }
+        }
+    }
+
+    companion object {
+        const val DB_NAME = "ledger.db"
+        const val DB_VERSION = 2
+    }
+}
+
+/** 分类统计：某分类在这段时间的合计与笔数。 */
+data class CatStat(val category: String, val sumCents: Long, val count: Int)
+
+/** 某个月（或全部）的支出/收入合计。 */
+data class Totals(val expenseCents: Long, val incomeCents: Long) {
+    val balanceCents: Long get() = incomeCents - expenseCents
+}
+
+class LedgerRepo(private val helper: LedgerDb) {
+
+    fun insert(tx: Tx): Long {
+        val now = System.currentTimeMillis()
+        val cv = ContentValues().apply {
+            put("uuid", tx.newUuid())
+            put("type", tx.type)
+            put("amount", tx.amountCents)
+            put("category", tx.category)
+            put("note", tx.note)
+            put("day", tx.day)
+            put("created_at", if (tx.createdAt > 0) tx.createdAt else now)
+            put("updated_at", now)
+            put("deleted", 0)
+            put("dirty", 1)
+        }
+        return helper.writableDatabase.insert("tx", null, cv)
+    }
+
+    fun update(tx: Tx) {
+        val cv = ContentValues().apply {
+            put("type", tx.type)
+            put("amount", tx.amountCents)
+            put("category", tx.category)
+            put("note", tx.note)
+            put("day", tx.day)
+            put("updated_at", System.currentTimeMillis())
+            put("dirty", 1)
+        }
+        helper.writableDatabase.update("tx", cv, "id=?", arrayOf(tx.id.toString()))
+    }
+
+    /** 软删除：保留墓碑，交给同步把删除同步到云端。 */
+    fun delete(id: Long) {
+        val cv = ContentValues().apply {
+            put("deleted", 1)
+            put("updated_at", System.currentTimeMillis())
+            put("dirty", 1)
+        }
+        helper.writableDatabase.update("tx", cv, "id=?", arrayOf(id.toString()))
+    }
+
+    /** monthPrefix 形如 2026-11 */
+    fun listMonth(monthPrefix: String): List<Tx> =
+        queryRows("deleted = 0 AND day LIKE ?", arrayOf("$monthPrefix%"))
+
+    /** query 为空时按类型过滤；type 为 null 时不过滤类型。 */
+    fun search(query: String, type: Int?): List<Tx> {
+        val conditions = mutableListOf("deleted = 0")
+        val args = mutableListOf<String>()
+        if (query.isNotBlank()) {
+            conditions.add("(note LIKE ? OR category LIKE ?)")
+            args.add("%${query.trim()}%")
+            args.add("%${query.trim()}%")
+        }
+        if (type != null) {
+            conditions.add("type = ?")
+            args.add(type.toString())
+        }
+        return queryRows(
+            conditions.joinToString(" AND "),
+            if (args.isEmpty()) null else args.toTypedArray()
+        )
+    }
+
+    fun totals(monthPrefix: String?): Totals {
+        var expense = 0L
+        var income = 0L
+        val args: Array<String>? = monthPrefix?.let { arrayOf("$it%") }
+        val where: String = if (monthPrefix != null) "deleted = 0 AND day LIKE ?" else "deleted = 0"
+        val sql = buildString {
+            append("SELECT type, SUM(amount) AS s FROM tx WHERE ").append(where)
+            append(" GROUP BY type")
+        }
+        helper.readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                val type = c.getInt(0)
+                val sum = c.getLong(1)
+                if (type == TYPE_INCOME) income = sum else expense = sum
+            }
+        }
+        return Totals(expense, income)
+    }
+
+    fun categoryStats(monthPrefix: String?, type: Int): List<CatStat> {
+        val args: Array<String>
+        val where: String
+        if (monthPrefix != null) {
+            where = "deleted = 0 AND type = ? AND day LIKE ?"
+            args = arrayOf(type.toString(), "$monthPrefix%")
+        } else {
+            where = "deleted = 0 AND type = ?"
+            args = arrayOf(type.toString())
+        }
+        val sql = "SELECT category, SUM(amount) AS s, COUNT(*) AS n FROM tx WHERE $where " +
+            "GROUP BY category ORDER BY s DESC"
+        val out = mutableListOf<CatStat>()
+        helper.readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                out.add(CatStat(c.getString(0), c.getLong(1), c.getInt(2)))
+            }
+        }
+        return out
+    }
+
+    fun count(): Int {
+        helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM tx WHERE deleted = 0", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    /** 有本地改动待上传的行（含墓碑）。 */
+    fun dirtyRows(): List<Tx> = queryRows("dirty = 1", null)
+
+    fun dirtyCount(): Int {
+        helper.readableDatabase.rawQuery("SELECT COUNT(*) FROM tx WHERE dirty = 1", null)
+            .use { c -> return if (c.moveToFirst()) c.getInt(0) else 0 }
+    }
+
+    fun markClean(id: Long) {
+        val cv = ContentValues().apply { put("dirty", 0) }
+        helper.writableDatabase.update("tx", cv, "id=?", arrayOf(id.toString()))
+    }
+
+    /**
+     * 把云端拉到的行合并进本地：本地没有就插入（dirty=0）；
+     * 云端更新更晚就覆盖本地；本地有未上传改动时保留本地，等下次上传覆盖云端。
+     */
+    fun mergeRemote(remote: List<Tx>) {
+        val db = helper.writableDatabase
+        remote.forEach { r ->
+            val local = findByUuid(r.uuid)
+            if (local == null) {
+                val cv = ContentValues().apply {
+                    put("uuid", r.uuid)
+                    put("type", r.type)
+                    put("amount", r.amountCents)
+                    put("category", r.category)
+                    put("note", r.note)
+                    put("day", r.day)
+                    put("created_at", r.createdAt)
+                    put("updated_at", r.updatedAt)
+                    put("deleted", r.deleted)
+                    put("dirty", 0)
+                }
+                db.insert("tx", null, cv)
+            } else if (local.dirty == 0 && r.updatedAt > local.updatedAt) {
+                val cv = ContentValues().apply {
+                    put("type", r.type)
+                    put("amount", r.amountCents)
+                    put("category", r.category)
+                    put("note", r.note)
+                    put("day", r.day)
+                    put("created_at", r.createdAt)
+                    put("updated_at", r.updatedAt)
+                    put("deleted", r.deleted)
+                }
+                db.update("tx", cv, "uuid=?", arrayOf(r.uuid))
+            }
+        }
+    }
+
+    fun findByUuid(uuid: String): Tx? {
+        if (uuid.isEmpty()) return null
+        helper.readableDatabase.query(
+            "tx", null, "uuid=?", arrayOf(uuid), null, null, null, "1"
+        ).use { c -> return if (c.moveToFirst()) c.toTx() else null }
+    }
+
+    private fun queryRows(where: String?, args: Array<String>?): List<Tx> {
+        val out = mutableListOf<Tx>()
+        val cursor: Cursor = helper.readableDatabase.query(
+            "tx", null, where, args, null, null, "day DESC, id DESC", null
+        )
+        cursor.use { c ->
+            while (c.moveToNext()) out.add(c.toTx())
+        }
+        return out
+    }
+
+    private fun Cursor.toTx(): Tx = Tx(
+        id = getLong(getColumnIndexOrThrow("id")),
+        uuid = getString(getColumnIndexOrThrow("uuid")) ?: "",
+        type = getInt(getColumnIndexOrThrow("type")),
+        amountCents = getLong(getColumnIndexOrThrow("amount")),
+        category = getString(getColumnIndexOrThrow("category")),
+        note = getString(getColumnIndexOrThrow("note")),
+        day = getString(getColumnIndexOrThrow("day")),
+        createdAt = getLong(getColumnIndexOrThrow("created_at")),
+        updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
+        deleted = getInt(getColumnIndexOrThrow("deleted")),
+        dirty = getInt(getColumnIndexOrThrow("dirty"))
+    )
+}
