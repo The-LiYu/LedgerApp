@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,3 +152,83 @@ fun SectionLabel(text: String) {
 
 @Composable
 fun HSpacer(h: Int) = Spacer(Modifier.height(h.dp))
+
+/** 点一条账目弹出来的详情：编辑 / 删除 / 关闭。账单页和搜索页共用。 */
+@Composable
+fun TxDetailDialog(
+    tx: Tx,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onClose: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("${emojiOf(tx.category)} ${tx.category}") },
+        text = {
+            Column {
+                Text(
+                    text = (if (tx.type == TYPE_INCOME) "+" else "-") + formatMoney(tx.amountCents),
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (tx.type == TYPE_INCOME) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
+                if (tx.note.isNotBlank()) {
+                    Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onEdit) { Text("编辑") }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+                TextButton(onClick = onClose) { Text("关闭") }
+            }
+        }
+    )
+}
+
+/** 删除前的二次确认，避免误触。 */
+@Composable
+fun TxDeleteDialog(tx: Tx, onConfirm: () -> Unit, onCancel: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text("删除这笔账？") },
+        text = {
+            Column {
+                Text(
+                    text = "${emojiOf(tx.category)} ${tx.category}  " +
+                        (if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = dayLabel(tx.day, withYear = true) +
+                        if (tx.note.isNotBlank()) " · ${tx.note}" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "删除后会同步到云端，无法恢复。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text("删除", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) { Text("取消") }
+        }
+    )
+}

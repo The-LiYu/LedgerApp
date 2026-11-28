@@ -75,88 +75,33 @@ fun ListScreen(
         }
     }
 
+    // 点一条账目：查看详情 -> 编辑 / 删除（删除再确认一次）
     val tx = selected
     if (tx != null) {
-        AlertDialog(
-            onDismissRequest = { selected = null },
-            title = { Text("${emojiOf(tx.category)} ${tx.category}") },
-            text = {
-                Column {
-                    Text(
-                        text = (if (tx.type == TYPE_INCOME) "+" else "-") + formatMoney(tx.amountCents),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (tx.type == TYPE_INCOME) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
-                    if (tx.note.isNotBlank()) {
-                        Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
+        TxDetailDialog(
+            tx = tx,
+            onEdit = {
+                selected = null
+                onEdit(tx)
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    selected = null
-                    onEdit(tx)
-                }) { Text("编辑") }
+            onDelete = {
+                selected = null
+                confirmDelete = tx
             },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        selected = null
-                        confirmDelete = tx
-                    }) {
-                        Text("删除", color = MaterialTheme.colorScheme.error)
-                    }
-                    TextButton(onClick = { selected = null }) { Text("关闭") }
-                }
-            }
+            onClose = { selected = null }
         )
     }
 
-    // 删除前再确认一次，避免误触
     val pendingDelete = confirmDelete
     if (pendingDelete != null) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = null },
-            title = { Text("删除这笔账？") },
-            text = {
-                Column {
-                    Text(
-                        text = "${emojiOf(pendingDelete.category)} ${pendingDelete.category}  " +
-                            (if (pendingDelete.isIncome) "+" else "-") + formatMoney(pendingDelete.amountCents),
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = dayLabel(pendingDelete.day, withYear = true) +
-                            if (pendingDelete.note.isNotBlank()) " · ${pendingDelete.note}" else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = "删除后会同步到云端，无法恢复。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+        TxDeleteDialog(
+            tx = pendingDelete,
+            onConfirm = {
+                repo.delete(pendingDelete.id)
+                confirmDelete = null
+                onChanged()
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    repo.delete(pendingDelete.id)
-                    confirmDelete = null
-                    onChanged()
-                }) { Text("删除", color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = null }) { Text("取消") }
-            }
+            onCancel = { confirmDelete = null }
         )
     }
 }

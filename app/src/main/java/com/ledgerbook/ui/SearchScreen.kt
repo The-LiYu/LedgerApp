@@ -31,12 +31,20 @@ import androidx.compose.ui.unit.dp
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
+import com.ledgerbook.model.Tx
 
 @Composable
-fun SearchScreen(repo: LedgerRepo, refresh: Int) {
+fun SearchScreen(
+    repo: LedgerRepo,
+    refresh: Int,
+    onEdit: (Tx) -> Unit,
+    onChanged: () -> Unit
+) {
     var query by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf<Int?>(null) }
     val results = remember(query, typeFilter, refresh) { repo.search(query, typeFilter) }
+    var selected by remember { mutableStateOf<Tx?>(null) }
+    var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         OutlinedTextField(
@@ -74,9 +82,39 @@ fun SearchScreen(repo: LedgerRepo, refresh: Int) {
                 item { EmptyHint("没找到相关记录") }
             }
             items(results, key = { it.id }) { tx ->
-                TxRow(tx, showDay = true) {}
+                TxRow(tx, showDay = true) { selected = tx }
             }
         }
+    }
+
+    // 搜索结果也能看详情、改、删（和账单页同一套弹窗）
+    val tx = selected
+    if (tx != null) {
+        TxDetailDialog(
+            tx = tx,
+            onEdit = {
+                selected = null
+                onEdit(tx)
+            },
+            onDelete = {
+                selected = null
+                confirmDelete = tx
+            },
+            onClose = { selected = null }
+        )
+    }
+
+    val pendingDelete = confirmDelete
+    if (pendingDelete != null) {
+        TxDeleteDialog(
+            tx = pendingDelete,
+            onConfirm = {
+                repo.delete(pendingDelete.id)
+                confirmDelete = null
+                onChanged()
+            },
+            onCancel = { confirmDelete = null }
+        )
     }
 }
 

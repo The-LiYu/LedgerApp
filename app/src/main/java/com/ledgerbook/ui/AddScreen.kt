@@ -130,7 +130,14 @@ fun AddScreen(
             if (initial == null) repo.insert(tx) else repo.update(tx)
         }.isSuccess
         if (ok) {
-            Toast.makeText(context, if (initial == null) "已记一笔" else "已更新", Toast.LENGTH_SHORT).show()
+            if (initial == null) {
+                // 留在本页继续记下一笔：金额和备注清空，分类 / 日期保持刚才的选择
+                Toast.makeText(context, "已记一笔，接着记下一笔", Toast.LENGTH_SHORT).show()
+                amount = ""
+                note = ""
+            } else {
+                Toast.makeText(context, "已更新", Toast.LENGTH_SHORT).show()
+            }
             onSaved()
         } else {
             Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()

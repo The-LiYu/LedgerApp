@@ -107,9 +107,9 @@ fun AppRoot() {
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
             when (tab) {
                 0 -> AddScreen(repo = repo, initial = editing) {
+                    // 保存后留在记账页，方便接着记下一笔；编辑完则回到新建状态
                     refresh += 1
                     editing = null
-                    tab = 1
                     syncNow()
                 }
 
@@ -136,7 +136,18 @@ fun AppRoot() {
                     onMonthChange = { month = it }
                 )
 
-                else -> SearchScreen(repo = repo, refresh = refresh)
+                else -> SearchScreen(
+                    repo = repo,
+                    refresh = refresh,
+                    onEdit = {
+                        editing = it
+                        tab = 0
+                    },
+                    onChanged = {
+                        refresh += 1
+                        syncNow()
+                    }
+                )
             }
         }
     }
