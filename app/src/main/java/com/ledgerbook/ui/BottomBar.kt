@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -32,7 +33,11 @@ fun LedgerBottomBar(selected: Int, onSelect: (Int) -> Unit) {
         shadowElevation = 3.dp
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(58.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                // 系统手势条（小横线）会压在这条底下，用导航栏 inset 把内容顶上去
+                .navigationBarsPadding()
+                .height(54.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BarItem("账单", "📄", selected == 0, Modifier.weight(1f)) { onSelect(0) }
@@ -56,7 +61,7 @@ private fun BarItem(
 ) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier = modifier.height(58.dp).clickable(onClick = onClick),
+        modifier = modifier.height(54.dp).clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -75,7 +80,7 @@ private fun BarItem(
 private fun AddCircle(selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(50.dp)
             .clip(CircleShape)
             .background(
                 if (selected) MaterialTheme.colorScheme.primary
@@ -86,7 +91,7 @@ private fun AddCircle(selected: Boolean, onClick: () -> Unit) {
     ) {
         Text(
             "＋",
-            fontSize = 27.sp,
+            fontSize = 24.sp,
             fontWeight = FontWeight.Medium,
             color = if (selected) MaterialTheme.colorScheme.onPrimary else Color(0xFF6B4B1E)
         )

@@ -226,7 +226,7 @@ fun AddScreen(
             Spacer(Modifier.height(2.dp))
             cats.chunked(4).forEach { row ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     row.forEach { cat ->
@@ -358,14 +358,14 @@ private fun CatCell(cat: Category, selected: Boolean, modifier: Modifier = Modif
         tonalElevation = if (selected) 0.dp else 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 7.dp),
+            modifier = Modifier.padding(vertical = 5.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(cat.emoji, fontSize = 17.sp)
+            Text(cat.emoji, fontSize = 15.sp)
             Spacer(Modifier.height(2.dp))
             Text(
                 cat.name,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 color = fg,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1
