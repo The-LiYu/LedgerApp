@@ -1,7 +1,9 @@
 package com.ledgerbook.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,12 +55,7 @@ fun ListScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         MonthBar(month, onMonthChange)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SummaryRow(totals, modifier = Modifier.weight(1f))
-        }
+        SummaryRow(totals, modifier = Modifier.padding(horizontal = 16.dp))
         SyncBadge(onSync, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
 
         LazyColumn(
@@ -189,24 +187,48 @@ private fun SyncBadge(onSync: () -> Unit, modifier: Modifier = Modifier) {
 private fun SummaryRow(totals: Totals, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 1.dp
     ) {
-        Row(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             SummaryCell("支出", totals.expenseCents, Modifier.weight(1f))
+            SummaryDivider()
             SummaryCell("收入", totals.incomeCents, Modifier.weight(1f))
+            SummaryDivider()
             SummaryCell("结余", totals.balanceCents, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
+private fun SummaryDivider() {
+    Box(
+        modifier = Modifier
+            .padding(horizontal = 10.dp)
+            .size(width = 1.dp, height = 28.dp)
+            .background(MaterialTheme.colorScheme.outlineVariant)
+    )
+}
+
+@Composable
 private fun SummaryCell(label: String, cents: Long, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(2.dp))
-        Text(formatMoney(cents), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = formatMoney(cents),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 

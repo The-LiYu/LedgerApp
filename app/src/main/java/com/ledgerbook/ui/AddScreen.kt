@@ -1,6 +1,7 @@
 package com.ledgerbook.ui
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,17 +69,34 @@ fun AddScreen(
     var note by remember(initial) { mutableStateOf(initial?.note ?: "") }
     var day by remember(initial) { mutableStateOf(initial?.day ?: todayString()) }
     var showPicker by remember { mutableStateOf(false) }
-    var showCatDialog by remember { mutableStateOf(false) }
+    var showManage by remember { mutableStateOf(false) }
     var customTick by remember { mutableIntStateOf(0) }
     val store = remember { CategoryStore(context) }
+    val presets = if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES
 
-    // 预置分类 + 用户自定义分类；customTick 变化时重新拼一次
-    val cats = remember(type, customTick) {
-        val base = if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES
-        base + store.custom(type)
-    }
+    // 预置 + 自定义，按用户排好的顺序；customTick 变化时重新拼一次
+    val cats = remember(type, customTick) { store.merged(type, presets) }
     LaunchedEffect(type, customTick) {
         if (cats.none { it.name == category }) category = cats.first().name
+    }
+
+    if (showManage) {
+        CategoryManageScreen(
+            type = type,
+            presets = presets,
+            store = store,
+            onTypeChange = { type = it },
+            onBack = {
+                showManage = false
+                customTick += 1
+                CategoryEmoji.reload(store)
+            },
+            onChanged = {
+                customTick += 1
+                CategoryEmoji.reload(store)
+            }
+        )
+        return
     }
 
     fun pressKey(key: String) {
@@ -177,24 +195,39 @@ fun AddScreen(
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(14.dp))
-            Text("分类", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(8.dp))
-            val cells: List<Category?> = cats.map { it as Category? } + listOf(null)
-            cells.chunked(4).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "分类",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.weight(1f))
+                TextButton(
+                    onClick = { showManage = true },
+                    contentPadding = ButtonDefaults.TextButtonContentPadding
+                ) {
+                    Text(
+                        "管理 ›",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            cats.chunked(4).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     row.forEach { cat ->
-                        if (cat == null) {
-                            AddCatCell(Modifier.weight(1f)) { showCatDialog = true }
-                        } else {
-                            CatCell(
-                                cat = cat,
-                                selected = cat.name == category,
-                                modifier = Modifier.weight(1f)
-                            ) { category = cat.name }
-                        }
+                        CatCell(
+                            cat = cat,
+                            selected = cat.name == category,
+                            modifier = Modifier.weight(1f)
+                        ) { category = cat.name }
                     }
                     repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -266,29 +299,6 @@ fun AddScreen(
         }
     }
 
-    if (showCatDialog) {
-        CategoryDialog(
-            title = if (type == TYPE_EXPENSE) "支出分类" else "收入分类",
-            custom = store.names(type),
-            onAdd = { name ->
-                val err = store.add(type, name)
-                if (err == null) {
-                    customTick++
-                    category = name.trim()
-                }
-                err
-            },
-            onRemove = { name ->
-                store.remove(type, name)
-                customTick++
-            },
-            onDismiss = {
-                showCatDialog = false
-                customTick++
-            }
-        )
-    }
-
     if (showPicker) {
         val initialMillis = runCatching {
             LocalDate.parse(day).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
@@ -314,96 +324,6 @@ fun AddScreen(
 }
 
 @Composable
-private fun AddCatCell(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text("＋", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        Text("自定义", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun CategoryDialog(
-    title: String,
-    custom: List<String>,
-    onAdd: (String) -> String?,
-    onRemove: (String) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var input by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("自定义$title") },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = {
-                        if (it.length <= 8) {
-                            input = it
-                            error = null
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("新分类名字（最多 8 字）") },
-                    singleLine = true,
-                    isError = error != null,
-                    shape = RoundedCornerShape(14.dp)
-                )
-                if (error != null) {
-                    Text(
-                        text = error!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = if (custom.isEmpty()) "还没有自定义分类" else "已有的自定义分类",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                custom.forEach { name ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(name, style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = { onRemove(name) }) {
-                            Text("删除", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val err = onAdd(input)
-                if (err == null) {
-                    input = ""
-                    error = null
-                } else {
-                    error = err
-                }
-            }) { Text("添加") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("完成") }
-        }
-    )
-}
-
-@Composable
 private fun TypeTab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
@@ -423,17 +343,27 @@ private fun TypeTab(text: String, selected: Boolean, modifier: Modifier = Modifi
 private fun CatCell(cat: Category, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val bg = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
     val fg = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = bg,
+        border = if (selected) BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)) else null,
+        tonalElevation = if (selected) 0.dp else 1.dp
     ) {
-        Text(cat.emoji, fontSize = 20.sp)
-        Spacer(Modifier.height(4.dp))
-        Text(cat.name, fontSize = 13.sp, color = fg)
+        Column(
+            modifier = Modifier.padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(cat.emoji, fontSize = 22.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                cat.name,
+                fontSize = 13.sp,
+                color = fg,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1
+            )
+        }
     }
 }
 

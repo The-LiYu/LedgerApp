@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ledgerbook.model.TYPE_INCOME
@@ -33,17 +33,31 @@ import java.time.YearMonth
 @Composable
 fun MonthBar(month: YearMonth, onMonthChange: (YearMonth) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        IconButton(onClick = { onMonthChange(month.minusMonths(1)) }) {
-            Text("‹", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(monthLabel(month), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        IconButton(onClick = { onMonthChange(month.plusMonths(1)) }) {
-            Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        RoundStepButton("‹") { onMonthChange(month.minusMonths(1)) }
+        Text(
+            text = monthLabel(month),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+        RoundStepButton("›") { onMonthChange(month.plusMonths(1)) }
+    }
+}
+
+@Composable
+private fun RoundStepButton(symbol: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(symbol, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -52,21 +66,23 @@ fun MonthBar(month: YearMonth, onMonthChange: (YearMonth) -> Unit) {
 fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
     val tint = Color(catColor(tx.category))
     Surface(
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
-        color = MaterialTheme.colorScheme.surface
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick),
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(16.dp),
+        tonalElevation = 1.dp
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(tint.copy(alpha = 0.14f)),
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(tint.copy(alpha = 0.13f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text(emojiOf(tx.category), fontSize = 16.sp)
+                Text(emojiOf(tx.category), fontSize = 17.sp)
             }
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(tx.category, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -87,7 +103,7 @@ fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
                 }
             }
             Text(
-                text = (if (tx.type == TYPE_INCOME) "+" else "-") + formatNumber(tx.amountCents),
+                text = (if (tx.type == TYPE_INCOME) "+" else "−") + formatNumber(tx.amountCents),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (tx.type == TYPE_INCOME) MaterialTheme.colorScheme.primary
@@ -98,9 +114,27 @@ fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
 }
 
 @Composable
-fun EmptyHint(text: String) {
-    Box(modifier = Modifier.fillMaxWidth().padding(top = 80.dp), contentAlignment = Alignment.Center) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+fun EmptyHint(text: String, emoji: String = "📒") {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(64.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(emoji, fontSize = 26.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

@@ -23,11 +23,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
+import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerDb
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.Tx
 import com.ledgerbook.net.SyncEngine
 import com.ledgerbook.ui.AddScreen
+import com.ledgerbook.ui.CategoryEmoji
 import com.ledgerbook.ui.LedgerTheme
 import com.ledgerbook.ui.ListScreen
 import com.ledgerbook.ui.SearchScreen
@@ -68,8 +70,11 @@ fun AppRoot() {
         }
     }
 
-    // 进 App 先同步一次（断网就只是走本地）
-    LaunchedEffect(Unit) { syncNow() }
+    // 进 App 先同步一次（断网就只是走本地），顺便把自定义分类图标刷进缓存
+    LaunchedEffect(Unit) {
+        CategoryEmoji.reload(CategoryStore(context))
+        syncNow()
+    }
 
     val tabs = listOf(
         TabItem("记一笔", "＋"),
