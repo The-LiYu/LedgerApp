@@ -69,7 +69,6 @@ fun AddScreen(
     var note by remember(initial) { mutableStateOf(initial?.note ?: "") }
     var day by remember(initial) { mutableStateOf(initial?.day ?: todayString()) }
     var showPicker by remember { mutableStateOf(false) }
-    var showManage by remember { mutableStateOf(false) }
     var customTick by remember { mutableIntStateOf(0) }
     val store = remember { CategoryStore(context) }
     val presets = if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES
@@ -78,25 +77,6 @@ fun AddScreen(
     val cats = remember(type, customTick) { store.merged(type, presets) }
     LaunchedEffect(type, customTick) {
         if (cats.none { it.name == category }) category = cats.first().name
-    }
-
-    if (showManage) {
-        CategoryManageScreen(
-            type = type,
-            presets = presets,
-            store = store,
-            onTypeChange = { type = it },
-            onBack = {
-                showManage = false
-                customTick += 1
-                CategoryEmoji.reload(store)
-            },
-            onChanged = {
-                customTick += 1
-                CategoryEmoji.reload(store)
-            }
-        )
-        return
     }
 
     fun pressKey(key: String) {
@@ -201,29 +181,7 @@ fun AddScreen(
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "分类",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = { showManage = true },
-                    contentPadding = ButtonDefaults.TextButtonContentPadding
-                ) {
-                    Text(
-                        "管理 ›",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(4.dp))
             cats.chunked(4).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
