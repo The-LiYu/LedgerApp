@@ -190,6 +190,20 @@ class LedgerRepo(private val helper: LedgerDb) {
         }
     }
 
+    /** 全部未删除的账目，按日期升序（导出 CSV 用）。 */
+    fun all(): List<Tx> = queryRows("deleted = 0", null).sortedBy { it.day }
+
+    /** 某分类上一次记的金额（分），记账页做「上次」提示用。 */
+    fun lastAmount(type: Int, category: String): Long? {
+        helper.readableDatabase.rawQuery(
+            "SELECT amount FROM tx WHERE deleted = 0 AND type = ? AND category = ? " +
+                "ORDER BY day DESC, id DESC LIMIT 1",
+            arrayOf(type.toString(), category)
+        ).use { c ->
+            return if (c.moveToFirst()) c.getLong(0) else null
+        }
+    }
+
     /** 有本地改动待上传的行（含墓碑）。 */
     fun dirtyRows(): List<Tx> = queryRows("dirty = 1", null)
 

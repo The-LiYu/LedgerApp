@@ -78,6 +78,8 @@ fun AddScreen(
     LaunchedEffect(type, customTick) {
         if (cats.none { it.name == category }) category = cats.first().name
     }
+    // 这个分类上次记了多少，空金额时给个一键填入的提示，少按几下键盘
+    val lastAmount = remember(type, category, customTick) { repo.lastAmount(type, category) }
 
     fun pressKey(key: String) {
         amount = when (key) {
@@ -171,6 +173,15 @@ fun AddScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.End
+                    )
+                }
+                if (amount.isEmpty() && lastAmount != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "上次 ${formatMoney(lastAmount)} · 点一下填入",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                        modifier = Modifier.clickable { amount = centsToInput(lastAmount) }
                     )
                 }
             }

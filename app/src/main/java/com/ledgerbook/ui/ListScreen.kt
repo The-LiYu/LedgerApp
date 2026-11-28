@@ -28,8 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.data.Totals
 import com.ledgerbook.model.TYPE_INCOME
@@ -50,12 +54,21 @@ fun ListScreen(
     val txs = remember(month, refresh) { repo.listMonth(monthKey(month)) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
     val groups = remember(month, refresh) { txs.groupBy { it.day }.toList() }
+    val context = LocalContext.current
+    val budget = remember(refresh) { BudgetStore(context).monthly() }
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         MonthBar(month, onMonthChange)
         SummaryRow(totals, modifier = Modifier.padding(horizontal = 16.dp))
+        if (budget > 0L) {
+            BudgetBar(
+                budget = budget,
+                spent = totals.expenseCents,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
+            )
+        }
         SyncBadge(onSync, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
 
         LazyColumn(
@@ -103,6 +116,60 @@ fun ListScreen(
             },
             onCancel = { confirmDelete = null }
         )
+    }
+}
+
+@Composable
+private fun BudgetBar(budget: Long, spent: Long, modifier: Modifier = Modifier) {
+    val left = budget - spent
+    val ratio = (spent.toFloat() / budget.toFloat()).coerceIn(0f, 1f)
+    val barColor = when {
+        spent > budget -> Color(0xFFC0553F)
+        ratio >= 0.8f -> Color(0xFFD08C60)
+        else -> MaterialTheme.colorScheme.primary
+    }
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (left >= 0) "本月还能花 ${formatMoney(left)}"
+                    else "已超支 ${formatMoney(-left)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (left >= 0) MaterialTheme.colorScheme.onSurface else barColor
+                )
+                Text(
+                    text = "${formatMoney(spent)} / ${formatMoney(budget)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(if (ratio <= 0f) 0.001f else ratio)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(barColor)
+                )
+            }
+        }
     }
 }
 

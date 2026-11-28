@@ -1,5 +1,6 @@
 package com.ledgerbook.ui
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,11 +12,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -26,15 +32,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.ledgerbook.BuildConfig
+import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.net.SyncState
+import com.ledgerbook.net.resetSyncWatermark
 
-/** 设置页：云端同步、分类管理入口、数据与关于。 */
+/** 设置页：云端同步、月预算、分类管理入口、数据（导出/重拉）与关于。 */
 @Composable
 fun SettingsScreen(
     repo: LedgerRepo,
@@ -43,6 +52,10 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val store = remember { CategoryStore(context) }
+    val budgetStore = remember { BudgetStore(context) }
+    var budget by remember(refresh) { mutableStateOf(budgetStore.monthly()) }
+    var showBudget by remember { mutableStateOf(false) }
+    var confirmReset by remember { mutableStateOf(false) }
     var showCategory by remember { mutableStateOf(false) }
     var catType by remember { mutableIntStateOf(TYPE_EXPENSE) }
 
@@ -94,11 +107,38 @@ fun SettingsScreen(
             ) { Text(if (SyncState.syncing) "同步中…" else "立即同步") }
         }
 
+        SettingRow(
+            title = "月预算",
+            subtitle = if (budget > 0L) "每月 ${formatMoney(budget)}，账单页显示还能花多少"
+            else "还没设；设了账单页顶部会显示剩余额度"
+        ) { showBudget = true }
+
         SettingRow("分类管理", "改图标、排序，删除不要的分类") { showCategory = true }
 
         SettingCard("数据") {
             InfoLine("本地账目", "$total 笔")
             InfoLine("同步服务器", "<host>")
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = {
+                    runCatching { shareCsv(context, exportCsv(context, repo)) }
+                        .onFailure { Toast.makeText(context, "导出失败：${it.message}", Toast.LENGTH_SHORT).show() }
+                },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("导出全部账目 CSV") }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = { confirmReset = true },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("从云端全量重拉") }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "导出会生成 CSV 并交给系统分享；全量重拉会清掉同步水位，把云端账目重新拉一遍（不删本地）。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         SettingCard("关于") {
@@ -106,13 +146,82 @@ fun SettingsScreen(
             InfoLine("包名", "com.ledgerbook")
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "自用记账本：四页 + 云端同步，数据只在自己服务器上。",
+                text = "自用记账本：五页 + 云端同步，数据只在自己服务器上。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.height(20.dp))
     }
+
+    if (showBudget) {
+        BudgetDialog(
+            current = budget,
+            onDismiss = { showBudget = false },
+            onConfirm = { cents ->
+                budgetStore.setMonthly(cents)
+                budget = cents
+                showBudget = false
+            }
+        )
+    }
+
+    if (confirmReset) {
+        AlertDialog(
+            onDismissRequest = { confirmReset = false },
+            title = { Text("从云端全量重拉？") },
+            text = {
+                Text("会把同步水位清零，下次同步从头拉取云端全部账目。本地账目不会删除，重复的按 uuid 合并。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmReset = false
+                    resetSyncWatermark(context)
+                    onSync()
+                }) { Text("开始重拉") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmReset = false }) { Text("取消") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BudgetDialog(current: Long, onDismiss: () -> Unit, onConfirm: (Long) -> Unit) {
+    var text by remember { mutableStateOf(if (current > 0L) centsToInput(current) else "") }
+    val cents = parseCents(text)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("月预算") },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 9) text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("每月可花（元）") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    shape = RoundedCornerShape(14.dp)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (cents > 0L) "≈ ${formatMoney(cents)}，账单页会显示已花/剩余"
+                    else "填 0 或清空 = 不设预算",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(cents) }) { Text("保存") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onConfirm(0L) }) { Text("清除") }
+                TextButton(onClick = onDismiss) { Text("取消") }
+            }
+        }
+    )
 }
 
 @Composable
@@ -137,7 +246,11 @@ private fun SettingCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SettingRow(title: String, subtitle: String, onClick: () -> Unit) {
+private fun SettingRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
     Surface(
         modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp),
         shape = RoundedCornerShape(18.dp),

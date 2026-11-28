@@ -69,3 +69,12 @@ object SyncEngine {
         }
     }
 }
+
+/** 把增量水位清零，下次同步会从头把云端全部账目拉一遍（修复「只拉到几笔」这类水位错乱）。 */
+fun resetSyncWatermark(context: Context) {
+    context.applicationContext
+        .getSharedPreferences("ledger_sync", Context.MODE_PRIVATE)
+        .edit()
+        .putLong("since", 0L)
+        .apply()
+}

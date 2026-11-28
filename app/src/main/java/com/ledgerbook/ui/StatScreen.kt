@@ -40,6 +40,7 @@ import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
+import java.time.LocalDate
 import java.time.YearMonth
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,6 +57,17 @@ fun StatScreen(
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
     val stats = remember(month, refresh, statType) { repo.categoryStats(monthKey(month), statType) }
     val statTotal = stats.sumOf { it.sumCents }
+
+    // 近 6 个月支出走势 + 上月对比 + 日均
+    val series = remember(month, refresh) {
+        (5 downTo 0).map { back ->
+            val m = month.minusMonths(back.toLong())
+            m to repo.totals(monthKey(m)).expenseCents
+        }
+    }
+    val prevExpense = series.getOrNull(series.size - 2)?.second ?: 0L
+    val days = if (month == YearMonth.now()) LocalDate.now().dayOfMonth else month.lengthOfMonth()
+    val dailyAvg = if (days > 0) totals.expenseCents / days else 0L
 
     // 点某个分类 -> 底部弹出这个分类本月所有账目
     var detailCat by remember { mutableStateOf<CatStat?>(null) }
@@ -88,12 +100,21 @@ fun StatScreen(
             }
         }
 
+        TrendCard(
+            series = series,
+            prevExpense = prevExpense,
+            thisExpense = totals.expenseCents,
+            dailyAvg = dailyAvg,
+            days = days,
+            month = month,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) {
-                statType = TYPE_EXPENSE
+            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) {                statType = TYPE_EXPENSE
                 detailCat = null
             }
             StatTab("收入分类", statType == TYPE_INCOME, Modifier.weight(1f)) {
@@ -198,9 +219,99 @@ fun StatScreen(
     }
 }
 
+/** 近 6 个月支出走势 + 上月对比 + 日均。 */
 @Composable
-private fun StatFigure(label: String, cents: Long, modifier: Modifier = Modifier) {
-    Column(modifier = modifier) {
+private fun TrendCard(
+    series: List<Pair<YearMonth, Long>>,
+    prevExpense: Long,
+    thisExpense: Long,
+    dailyAvg: Long,
+    days: Int,
+    month: YearMonth,
+    modifier: Modifier = Modifier
+) {
+    val max = series.maxOfOrNull { it.second } ?: 0L
+    val diffText = when {
+        prevExpense <= 0L && thisExpense <= 0L -> "上月没有支出记录"
+        prevExpense <= 0L -> "上月无记录，本月 ${formatMoney(thisExpense)}"
+        else -> {
+            val pct = ((thisExpense - prevExpense) * 100) / prevExpense
+            val arrow = if (pct > 0) "↑" else if (pct < 0) "↓" else "→"
+            "较上月 $arrow ${if (pct < 0) -pct else pct}%　上月 ${formatMoney(prevExpense)}"
+        }
+    }
+    val diffUp = thisExpense > prevExpense
+    val isCurrent = month == YearMonth.now()
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 1.dp
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "近 6 个月支出",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (isCurrent) "日均 ${formatMoney(dailyAvg)}（$days 天）"
+                    else "日均 ${formatMoney(dailyAvg)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                series.forEach { (m, cents) ->
+                    val h = if (max <= 0L) 3f else (cents.toFloat() / max.toFloat())
+                    val isLast = m == month
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height((44f * h).coerceAtLeast(3f).dp)
+                                .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                .background(
+                                    if (isLast) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                )
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "${m.monthValue}月",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isLast) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = diffText,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (diffUp) Color(0xFFC0553F) else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatFigure(label: String, cents: Long, modifier: Modifier = Modifier) {    Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
         Text(formatMoney(cents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1)
