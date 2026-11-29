@@ -126,7 +126,16 @@ fun AddScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+            // 左右滑动切换收支：左滑到收入，右滑回支出
+            .horizontalSwipe(
+                onSwipeLeft = { if (type == TYPE_EXPENSE) type = TYPE_INCOME },
+                onSwipeRight = { if (type == TYPE_INCOME) type = TYPE_EXPENSE }
+            )
+    ) {
         Spacer(Modifier.height(6.dp))
 
         Row(
