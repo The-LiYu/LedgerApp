@@ -196,9 +196,10 @@ fun AddScreen(
             }
         }
 
+        SlideInOnChange(key = type, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
         ) {
             Spacer(Modifier.height(4.dp))
@@ -244,6 +245,7 @@ fun AddScreen(
                 shape = RoundedCornerShape(14.dp)
             )
             Spacer(Modifier.height(6.dp))
+        }
         }
 
         // 键盘

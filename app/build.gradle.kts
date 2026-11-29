@@ -12,8 +12,8 @@ android {
         applicationId = "com.ledgerbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 13
-        versionName = "1.8.0"
+        versionCode = 14
+        versionName = "1.8.1"
 
         // 云端 API（腾讯云 <host>，nginx 443 反代到本机 3011）
         buildConfigField("String", "API_BASE", "\"https://<host>/api/v1\"")
@@ -65,6 +65,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

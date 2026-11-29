@@ -3,6 +3,8 @@ package com.ledgerbook
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -89,7 +91,13 @@ fun AppRoot() {
         }
     ) { innerPadding ->
         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            when (tab) {
+            Crossfade(
+                targetState = tab,
+                animationSpec = tween(durationMillis = 220),
+                label = "tab"
+            ) { current ->
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (current) {
                 TAB_LIST -> ListScreen(
                     repo = repo,
                     month = month,
@@ -145,6 +153,8 @@ fun AppRoot() {
                     refresh += 1
                     editing = null
                     syncNow()
+                }
+            }
                 }
             }
         }

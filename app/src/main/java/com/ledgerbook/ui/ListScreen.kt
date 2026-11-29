@@ -67,15 +67,16 @@ fun ListScreen(
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // 左右滑动换月份：左滑下个月，右滑上个月
-            .horizontalSwipe(
-                onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
-                onSwipeRight = { onMonthChange(month.minusMonths(1)) }
-            )
-    ) {
+    SlideInOnChange(key = month, modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                // 左右滑动换月份：左滑下个月，右滑上个月
+                .horizontalSwipe(
+                    onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
+                    onSwipeRight = { onMonthChange(month.minusMonths(1)) }
+                )
+        ) {
         MonthBar(month, onMonthChange)
         SummaryRow(totals, modifier = Modifier.padding(horizontal = 16.dp))
         if (budget > 0L) {
@@ -102,6 +103,7 @@ fun ListScreen(
                     TxRow(tx) { selected = tx }
                 }
             }
+        }
         }
     }
 
