@@ -29,6 +29,7 @@ import com.ledgerbook.ui.CategoryEmoji
 import com.ledgerbook.ui.LedgerBottomBar
 import com.ledgerbook.ui.LedgerTheme
 import com.ledgerbook.ui.ListScreen
+import com.ledgerbook.ui.MonthPager
 import com.ledgerbook.ui.SearchScreen
 import com.ledgerbook.ui.SettingsScreen
 import com.ledgerbook.ui.StatScreen
@@ -98,36 +99,42 @@ fun AppRoot() {
             ) { current ->
                 Box(modifier = Modifier.fillMaxSize()) {
                     when (current) {
-                TAB_LIST -> ListScreen(
-                    repo = repo,
-                    month = month,
-                    refresh = refresh,
-                    onMonthChange = { month = it },
-                    onChanged = {
-                        refresh += 1
-                        syncNow()
-                    },
-                    onEdit = {
-                        editing = it
-                        tab = TAB_ADD
-                    },
-                    onSync = syncNow
-                )
+                TAB_LIST -> MonthPager(month = month) { m, current ->
+                    ListScreen(
+                        repo = repo,
+                        month = m,
+                        refresh = refresh,
+                        onMonthChange = { month = it },
+                        onChanged = {
+                            refresh += 1
+                            syncNow()
+                        },
+                        onEdit = {
+                            editing = it
+                            tab = TAB_ADD
+                        },
+                        onSync = syncNow,
+                        swipeEnabled = current
+                    )
+                }
 
-                TAB_STAT -> StatScreen(
-                    repo = repo,
-                    month = month,
-                    refresh = refresh,
-                    onMonthChange = { month = it },
-                    onEdit = {
-                        editing = it
-                        tab = TAB_ADD
-                    },
-                    onChanged = {
-                        refresh += 1
-                        syncNow()
-                    }
-                )
+                TAB_STAT -> MonthPager(month = month) { m, current ->
+                    StatScreen(
+                        repo = repo,
+                        month = m,
+                        refresh = refresh,
+                        onMonthChange = { month = it },
+                        onEdit = {
+                            editing = it
+                            tab = TAB_ADD
+                        },
+                        onChanged = {
+                            refresh += 1
+                            syncNow()
+                        },
+                        swipeEnabled = current
+                    )
+                }
 
                 TAB_SEARCH -> SearchScreen(
                     repo = repo,

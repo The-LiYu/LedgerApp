@@ -17,7 +17,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun Modifier.horizontalSwipe(
     onSwipeLeft: () -> Unit,
-    onSwipeRight: () -> Unit
+    onSwipeRight: () -> Unit,
+    enabled: Boolean = true
 ): Modifier {
     val density = LocalDensity.current
     val thresholdPx = with(density) { 56.dp.toPx() }
@@ -25,7 +26,8 @@ fun Modifier.horizontalSwipe(
     val rightCb by rememberUpdatedState(onSwipeRight)
     val threshold = remember(thresholdPx) { thresholdPx }
 
-    return this.pointerInput(Unit) {
+    return this.pointerInput(enabled) {
+        if (!enabled) return@pointerInput
         var total = 0f
         detectHorizontalDragGestures(
             onDragStart = { total = 0f },

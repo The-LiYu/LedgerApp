@@ -50,7 +50,8 @@ fun ListScreen(
     onMonthChange: (YearMonth) -> Unit,
     onChanged: () -> Unit,
     onEdit: (Tx) -> Unit,
-    onSync: () -> Unit = {}
+    onSync: () -> Unit = {},
+    swipeEnabled: Boolean = true
 ) {
     val txs = remember(month, refresh) { repo.listMonth(monthKey(month)) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
@@ -67,16 +68,16 @@ fun ListScreen(
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
-    SlideInOnChange(key = month, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                // 左右滑动换月份：左滑下个月，右滑上个月
-                .horizontalSwipe(
-                    onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
-                    onSwipeRight = { onMonthChange(month.minusMonths(1)) }
-                )
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            // 左右滑动换月份：左滑下个月，右滑上个月（换页动画进行中时关掉，避免连滑跳两月）
+            .horizontalSwipe(
+                onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
+                onSwipeRight = { onMonthChange(month.minusMonths(1)) },
+                enabled = swipeEnabled
+            )
+    ) {
         MonthBar(month, onMonthChange)
         SummaryRow(totals, modifier = Modifier.padding(horizontal = 16.dp))
         if (budget > 0L) {
@@ -103,7 +104,6 @@ fun ListScreen(
                     TxRow(tx) { selected = tx }
                 }
             }
-        }
         }
     }
 

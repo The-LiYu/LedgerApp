@@ -1,25 +1,25 @@
 package com.ledgerbook.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.abs
+import java.time.YearMonth
 
 /**
- * key 变化时让内容从一侧滑进来（页码/类型切换用）：
- * 新 key 比旧 key 大 -> 从右边进入；小 -> 从左边进入。
- * 位移 22% 屏宽 + 轻微淡入，260ms 缓动，够柔和不拖沓。
+ * 单页换内容（记一笔页切收支用）：新 key 的内容一开始就摆在偏移位
+ * （不会先按原位闪一帧），然后滑回原位。
  */
 @Composable
 fun SlideInOnChange(
@@ -27,35 +27,70 @@ fun SlideInOnChange(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    var prev by remember { mutableStateOf(key) }
-    val anim = remember { Animatable(0f) }
+    val holder = remember { KeyHolder(key) }
+    val dir = remember(key) { holder.direction(key) }
+    val anim = remember(key) { Animatable(dir) }
 
     LaunchedEffect(key) {
-        val old = prev
-        prev = key
-        if (old == null || key == null || old == key) return@LaunchedEffect
-        val dir = if (key is Comparable<*> && old::class == key::class) {
-            @Suppress("UNCHECKED_CAST")
-            val cmp = (key as Comparable<Any>).compareTo(old)
-            if (cmp > 0) 1f else if (cmp < 0) -1f else 0f
-        } else 0f
-        if (dir == 0f) return@LaunchedEffect
-        anim.snapTo(dir)
-        anim.animateTo(0f, tween(durationMillis = 260, easing = FastOutSlowInEasing))
+        if (dir != 0f) anim.animateTo(0f, tween(durationMillis = 260, easing = LinearOutSlowInEasing))
     }
 
     BoxWithConstraints(modifier) {
         val widthPx = constraints.maxWidth.toFloat()
-        val p = anim.value
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    translationX = p * widthPx * 0.22f
-                    alpha = 1f - abs(p) * 0.35f
-                }
+                .graphicsLayer { translationX = anim.value * widthPx * 0.32f }
         ) {
             content()
+        }
+    }
+}
+
+/** 记录上一个 key，用来判断滑动方向（普通对象，不进快照，避免多一次重组）。 */
+private class KeyHolder(var value: Any?) {
+    fun direction(next: Any?): Float {
+        val old = value
+        value = next
+        if (old == null || next == null || old === next || old::class != next::class) return 0f
+        @Suppress("UNCHECKED_CAST")
+        val cmp = (next as Comparable<Any>).compareTo(old)
+        return when {
+            cmp > 0 -> 1f
+            cmp < 0 -> -1f
+            else -> 0f
+        }
+    }
+}
+
+/**
+ * 月份换页：真正的两页对滑——旧页整屏滑出、新页整屏滑入，两页同时在场，
+ * 所以不存在「内容瞬间替换」的闪帧；位移走 graphicsLayer，开销很低。
+ * content 的第二个参数表示这一页是不是当前页（非当前页关掉手势，免得连滑两下跳两月）。
+ */
+@Composable
+fun MonthPager(
+    month: YearMonth,
+    modifier: Modifier = Modifier,
+    content: @Composable (YearMonth, Boolean) -> Unit
+) {
+    AnimatedContent(
+        targetState = month,
+        modifier = modifier,
+        label = "month",
+        transitionSpec = {
+            val forward = targetState > initialState
+            val duration = 300
+            val easing = LinearOutSlowInEasing
+            slideInHorizontally(tween(durationMillis = duration, easing = easing)) { w ->
+                if (forward) w else -w
+            } togetherWith slideOutHorizontally(tween(durationMillis = duration, easing = easing)) { w ->
+                if (forward) -w else w
+            }
+        }
+    ) { m ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            content(m, m == month)
         }
     }
 }

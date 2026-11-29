@@ -51,7 +51,8 @@ fun StatScreen(
     refresh: Int,
     onMonthChange: (YearMonth) -> Unit,
     onEdit: (Tx) -> Unit,
-    onChanged: () -> Unit
+    onChanged: () -> Unit,
+    swipeEnabled: Boolean = true
 ) {
     var statType by remember { mutableIntStateOf(TYPE_EXPENSE) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
@@ -74,16 +75,16 @@ fun StatScreen(
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
-    SlideInOnChange(key = month, modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                // 左右滑动换月份：同账单页
-                .horizontalSwipe(
-                    onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
-                    onSwipeRight = { onMonthChange(month.minusMonths(1)) }
-                )
-        ) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            // 左右滑动换月份：同账单页（换页动画进行中时关掉手势）
+            .horizontalSwipe(
+                onSwipeLeft = { onMonthChange(month.plusMonths(1)) },
+                onSwipeRight = { onMonthChange(month.minusMonths(1)) },
+                enabled = swipeEnabled
+            )
+    ) {
         MonthBar(month, onMonthChange)
 
         Surface(
@@ -144,7 +145,6 @@ fun StatScreen(
                 CatBarRow(s, statTotal) { detailCat = s }
             }
         }
-    }
     }
 
     val cat = detailCat
