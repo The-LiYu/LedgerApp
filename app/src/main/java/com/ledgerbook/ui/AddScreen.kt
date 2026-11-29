@@ -1,6 +1,12 @@
 package com.ledgerbook.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +41,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ledgerbook.data.CategoryStore
@@ -49,6 +57,8 @@ import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -79,7 +89,11 @@ fun AddScreen(
         if (cats.none { it.name == category }) category = cats.first().name
     }
     // 这个分类上次记了多少，空金额时给个一键填入的提示，少按几下键盘
-    val lastAmount = remember(type, category, customTick) { repo.lastAmount(type, category) }
+    // 放到 IO 线程查，别在切收支/选分类的那一帧卡住主线程
+    val lastAmountState = produceState<Long?>(initialValue = null, type, category, customTick) {
+        value = withContext(Dispatchers.IO) { repo.lastAmount(type, category) }
+    }
+    val lastAmount = lastAmountState.value
 
     fun pressKey(key: String) {
         amount = when (key) {
@@ -196,26 +210,43 @@ fun AddScreen(
             }
         }
 
-        SlideInOnChange(key = type, modifier = Modifier.weight(1f)) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
         ) {
-            Spacer(Modifier.height(4.dp))
-            cats.chunked(4).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    row.forEach { cat ->
-                        CatCell(
-                            cat = cat,
-                            selected = cat.name == category,
-                            modifier = Modifier.weight(1f)
-                        ) { category = cat.name }
+            AnimatedContent(
+                targetState = type,
+                label = "type",
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    val spec = tween<IntOffset>(durationMillis = 260, easing = LinearOutSlowInEasing)
+                    slideInHorizontally(spec) { w -> if (forward) w else -w } togetherWith
+                        slideOutHorizontally(spec) { w -> if (forward) -w else w }
+                }
+            ) { t ->
+                // 每一页自己算分类列表，切页时两页同时在场，不做瞬时替换
+                val list = remember(t, customTick) {
+                    store.merged(t, if (t == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES)
+                }
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(Modifier.height(4.dp))
+                    list.chunked(4).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { cat ->
+                                CatCell(
+                                    cat = cat,
+                                    selected = cat.name == category,
+                                    modifier = Modifier.weight(1f)
+                                ) { category = cat.name }
+                            }
+                            repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                 }
             }
 
@@ -245,7 +276,6 @@ fun AddScreen(
                 shape = RoundedCornerShape(14.dp)
             )
             Spacer(Modifier.height(6.dp))
-        }
         }
 
         // 键盘
