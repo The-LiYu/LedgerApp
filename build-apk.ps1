@@ -1,16 +1,11 @@
 $ErrorActionPreference = "Stop"
 
-# 记账本 APK 构建脚本：复用本机 Android 工具链（项目内 Env，或同级「同学录/Env」）
+# 记账本 APK 构建脚本：复用本机共用的 Android 工具链（D:\DevEnv，全项目共用）
 $projectRoot = $PSScriptRoot
-$envCandidates = @(
-    (Join-Path $projectRoot "Env"),
-    "D:\Projects\同学录\Env"
-)
-$envRoot = $envCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $envRoot) {
-    throw "找不到构建环境 Env（JDK / Android SDK / Gradle）。"
+$envRoot = "D:\DevEnv"
+if (-not (Test-Path $envRoot)) {
+    throw "找不到构建环境 $envRoot（JDK / Android SDK / Gradle）。"
 }
-$envRoot = (Resolve-Path $envRoot).Path
 $androidHome = Join-Path $envRoot "android-sdk"
 
 $env:JAVA_HOME = Join-Path $envRoot "jdk-21"
@@ -31,6 +26,7 @@ if (-not (Test-Path $apk)) { throw "APK 构建失败：找不到 $apk" }
 
 $dist = Join-Path $projectRoot "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$target = Join-Path $dist "记账本-1.0.0.apk"
+$ver = (Select-String -Path (Join-Path $projectRoot "app\build.gradle.kts") -Pattern 'versionName\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+$target = Join-Path $dist "记账本-$ver.apk"
 Copy-Item -LiteralPath $apk -Destination $target -Force
 Write-Host "APK 已生成：$target"

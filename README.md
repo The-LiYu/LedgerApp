@@ -71,12 +71,14 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 
 ## 构建
 
+工具链是全项目共用的，放在 `D:\DevEnv`（`jdk-21` / `android-sdk` / `gradle`），已设好用户级环境变量 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`，新开的终端直接能构建，不用再手动指路径。
+
 ```powershell
 .\build-apk.ps1
-# 手动：
-#   $env:JAVA_HOME="D:\Projects\同学录\Env\jdk-21"
-#   $env:ANDROID_HOME="D:\Projects\同学录\Env\android-sdk"
-#   $env:GRADLE_USER_HOME="D:\Projects\同学录\Env\gradle"
+# 手动（脚本已自动设好下列变量，单独执行时需要）：
+#   $env:JAVA_HOME="D:\DevEnv\jdk-21"
+#   $env:ANDROID_HOME="D:\DevEnv\android-sdk"
+#   $env:GRADLE_USER_HOME="D:\DevEnv\gradle"
 #   .\gradlew.bat --no-daemon assembleDebug
 ```
 
