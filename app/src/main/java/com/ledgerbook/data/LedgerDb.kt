@@ -163,6 +163,24 @@ class LedgerRepo(private val helper: LedgerDb) {
         return Totals(expense, income)
     }
 
+    /**
+     * 该月之前的累计结余（分），即账单页的「上月结余」。
+     * 只累加真实账目里 day 早于本月 1 号的部分，之前各月不再重复结转，避免重复计算。
+     */
+    fun carryover(monthPrefix: String): Long {
+        var expense = 0L
+        var income = 0L
+        val sql = "SELECT type, SUM(amount) AS s FROM tx WHERE deleted = 0 AND day < ? GROUP BY type"
+        helper.readableDatabase.rawQuery(sql, arrayOf("$monthPrefix-01")).use { c ->
+            while (c.moveToNext()) {
+                val type = c.getInt(0)
+                val sum = c.getLong(1)
+                if (type == TYPE_INCOME) income = sum else expense = sum
+            }
+        }
+        return income - expense
+    }
+
     fun categoryStats(monthPrefix: String?, type: Int): List<CatStat> {
         val args: Array<String>
         val where: String

@@ -56,6 +56,8 @@ fun StatScreen(
 ) {
     var statType by remember { mutableIntStateOf(TYPE_EXPENSE) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
+    // 上月结余单独展示，不算进本月收入；本月结余 = 上月结余 + 收入 − 支出
+    val carried = remember(month, refresh) { repo.carryover(monthKey(month)) }
     val stats = remember(month, refresh, statType) { repo.categoryStats(monthKey(month), statType) }
     val statTotal = stats.sumOf { it.sumCents }
 
@@ -97,7 +99,7 @@ fun StatScreen(
                 Text("本月结余", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    formatMoney(totals.balanceCents),
+                    formatMoney(carried + totals.balanceCents),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
@@ -106,6 +108,7 @@ fun StatScreen(
                 Row(modifier = Modifier.fillMaxWidth()) {
                     StatFigure("收入", totals.incomeCents, Modifier.weight(1f))
                     StatFigure("支出", totals.expenseCents, Modifier.weight(1f))
+                    StatFigure("上月结余", carried, Modifier.weight(1f))
                 }
             }
         }
@@ -322,10 +325,17 @@ private fun TrendCard(
 }
 
 @Composable
-private fun StatFigure(label: String, cents: Long, modifier: Modifier = Modifier) {    Column(modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun StatFigure(label: String, cents: Long, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(2.dp))
-        Text(formatMoney(cents), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(
+            formatMoney(cents),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            color = if (cents < 0) Color(0xFFC0553F) else MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 

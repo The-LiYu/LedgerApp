@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.data.Totals
@@ -55,6 +56,8 @@ fun ListScreen(
 ) {
     val txs = remember(month, refresh) { repo.listMonth(monthKey(month)) }
     val totals = remember(month, refresh) { repo.totals(monthKey(month)) }
+    // 上月结余：本月 1 号之前所有账目的累计结余，只做展示，不算进本月收入
+    val carried = remember(month, refresh) { repo.carryover(monthKey(month)) }
     val groups = remember(month, refresh) { txs.groupBy { it.day }.toList() }
     val context = LocalContext.current
     val budget = remember(refresh) { BudgetStore(context).monthly() }
@@ -79,7 +82,12 @@ fun ListScreen(
             )
     ) {
         MonthBar(month, onMonthChange)
-        SummaryRow(totals, modifier = Modifier.padding(horizontal = 16.dp))
+        SummaryRow(totals, carried, modifier = Modifier.padding(horizontal = 16.dp))
+        CarryoverBlock(
+            cents = carried,
+            month = month,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+        )
         if (budget > 0L) {
             BudgetBar(
                 budget = budget,
@@ -239,7 +247,7 @@ private fun SyncBadge(onSync: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun SummaryRow(totals: Totals, modifier: Modifier = Modifier) {
+private fun SummaryRow(totals: Totals, carried: Long, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -254,7 +262,45 @@ private fun SummaryRow(totals: Totals, modifier: Modifier = Modifier) {
             SummaryDivider()
             SummaryCell("收入", totals.incomeCents, Modifier.weight(1f))
             SummaryDivider()
-            SummaryCell("结余", totals.balanceCents, Modifier.weight(1f))
+            // 结余 = 上月结余 + 本月收入 − 本月支出
+            SummaryCell("结余", carried + totals.balanceCents, Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * 上月结余单独一块，不再挤进上面那三格。
+ * 金额取「本月 1 号之前」的累计结余，只做展示，不计入本月收入。
+ */
+@Composable
+private fun CarryoverBlock(cents: Long, month: YearMonth, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    "上月结余",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium
+                )
+                Text(
+                    text = "${month.minusMonths(1).monthValue}月结转 · 不计入本月收入",
+                    fontSize = 10.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = formatMoney(cents),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (cents < 0) Color(0xFFC0553F) else MaterialTheme.colorScheme.onSurface
+            )
         }
     }
 }
@@ -275,6 +321,7 @@ private fun SummaryCell(label: String, cents: Long, modifier: Modifier = Modifie
         Text(
             label,
             style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(3.dp))
@@ -282,7 +329,8 @@ private fun SummaryCell(label: String, cents: Long, modifier: Modifier = Modifie
             text = formatMoney(cents),
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            color = if (cents < 0) Color(0xFFC0553F) else MaterialTheme.colorScheme.onSurface
         )
     }
 }
