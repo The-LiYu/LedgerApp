@@ -72,8 +72,7 @@ class RestApi(
         val (code, body) = Http.codeAndBody(client, get("/settings"))
         if (code == 404) throw ApiException(404, "服务器没有设置同步接口")
         if (code !in 200..299) throw ApiException(code, "读取设置失败：HTTP $code")
-        val raw = JSONObject(body).optString("settings", "")
-        return if (raw.isBlank()) null else JSONObject(raw)
+        return parseSettingsEnvelope(body)
     }
 
     /** 上传整份设置；返回服务端最终那份（服务端更新时回传它自己的，交给调用方覆盖本地）。 */
@@ -90,7 +89,35 @@ class RestApi(
         val (code, body) = Http.codeAndBody(client, request)
         if (code == 404) throw ApiException(404, "服务器没有设置同步接口")
         if (code !in 200..299) throw ApiException(code, "保存设置失败：HTTP $code")
-        val raw = JSONObject(body).optString("settings", "")
-        return if (raw.isBlank()) null else JSONObject(raw)
+        return parseSettingsEnvelope(body)
+    }
+
+    /**
+     * 解析 /settings 的信封 {"settings": "<json 字符串>", "updated_at": N}。
+     *
+     * 服务端没存过设置时返回 {"settings": null}，JSON null 在 Android 的 org.json 里是
+     * JSONObject.NULL，optString 会把它转成字符串 "null"，再丢进 JSONObject() 就会抛
+     * 「Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」。
+     * 所以这里按原始类型判断，不走 optString。
+     */
+    private fun parseSettingsEnvelope(body: String): JSONObject? {
+        val envelope = try {
+            JSONObject(body)
+        } catch (e: Exception) {
+            throw ApiException(-1, "服务器返回的不是合法 JSON")
+        }
+        val raw = envelope.opt("settings")
+        val text: String? = when (raw) {
+            null -> null
+            is JSONObject -> return raw
+            is String -> raw
+            else -> null // JSONObject.NULL：服务端还没存过设置
+        }
+        if (text.isNullOrBlank()) return null
+        return try {
+            JSONObject(text)
+        } catch (e: Exception) {
+            throw ApiException(-1, "云端设置不是合法 JSON")
+        }
     }
 }
