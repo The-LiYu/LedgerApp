@@ -7,9 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.ledgerbook.BuildConfig
 import com.ledgerbook.data.LedgerRepo
+import com.ledgerbook.data.SettingsSync
 import com.ledgerbook.data.SyncConfig
 import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.data.SyncMode
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -21,6 +23,9 @@ object SyncState {
     var lastSyncAt by mutableStateOf(0L)
     var syncing by mutableStateOf(false)
     var provider by mutableStateOf("")
+
+    /** 设置（分类 / 月预算）这一块的同步结果：null 表示没问题。 */
+    var settingsNote by mutableStateOf<String?>(null)
 }
 
 /**
@@ -53,6 +58,21 @@ object SyncEngine {
                 SyncMode.WEBDAV -> syncWebDav(cfg, repo)
                 else -> syncRest(cfg, repo, prefs)
             }
+
+            // 账目同步完再同步设置；设置这块失败不影响账目同步的结论
+            SyncState.settingsNote = null
+            try {
+                syncSettings(app, cfg)
+            } catch (e: ApiException) {
+                SyncState.settingsNote = if (e.code == 404) {
+                    "服务器还不支持分类/预算同步（要更新 server）"
+                } else {
+                    "设置同步失败：${e.message}"
+                }
+            } catch (e: Exception) {
+                SyncState.settingsNote = "设置同步失败：" + (e.message ?: e.javaClass.simpleName)
+            }
+
             SyncState.pending = repo.dirtyCount()
             SyncState.lastSyncAt = System.currentTimeMillis()
             SyncState.status =
@@ -69,11 +89,7 @@ object SyncEngine {
 
     /** 内置服务器与自建服务器：逐笔推、按水位增量拉。 */
     private fun syncRest(cfg: SyncConfig, repo: LedgerRepo, prefs: SharedPreferences) {
-        val api = if (cfg.mode == SyncMode.BUILTIN) {
-            RestApi(BuildConfig.API_BASE, BuildConfig.API_TOKEN)
-        } else {
-            RestApi(cfg.restBase, cfg.restToken, cfg.insecure)
-        }
+        val api = apiFor(cfg)
 
         // 1) 上传本地改动
         repo.dirtyRows().forEach { row ->
@@ -123,6 +139,77 @@ object SyncEngine {
                 all.forEach { repo.markClean(it.id) }
             }
         }
+    }
+
+    private fun apiFor(cfg: SyncConfig): RestApi =
+        if (cfg.mode == SyncMode.BUILTIN) {
+            RestApi(BuildConfig.API_BASE, BuildConfig.API_TOKEN)
+        } else {
+            RestApi(cfg.restBase, cfg.restToken, cfg.insecure)
+        }
+
+    private enum class SettingsAction { NONE, APPLY, PUSH }
+
+    /**
+     * 分类 / 月预算这类设置：整份 JSON 按 updated_at 后写胜出。
+     * 两边都没改动时不发请求；服务器没有 /settings（老版本）会抛 404，由调用方提示。
+     */
+    private fun syncSettings(context: Context, cfg: SyncConfig) {
+        val local = SettingsSync.snapshot(context)
+
+        if (cfg.mode == SyncMode.WEBDAV) {
+            val dav = WebDavClient(
+                url = cfg.davUrl,
+                user = cfg.davUser,
+                pass = cfg.davPass,
+                dir = cfg.davDir,
+                file = cfg.davFile,
+                insecure = cfg.insecure
+            )
+            val remote = dav.downloadText(WebDavClient.SETTINGS_FILE)?.let { parseJsonOrNull(it) }
+            when (decide(local, remote)) {
+                SettingsAction.APPLY -> remote?.let { SettingsSync.apply(context, it) }
+                SettingsAction.PUSH -> dav.uploadText(WebDavClient.SETTINGS_FILE, local.toString())
+                SettingsAction.NONE -> Unit
+            }
+            return
+        }
+
+        val api = apiFor(cfg)
+        val remote = api.getSettings()
+        when (decide(local, remote)) {
+            SettingsAction.APPLY -> remote?.let { SettingsSync.apply(context, it) }
+            SettingsAction.PUSH -> {
+                // 服务端若有更晚的版本会把它自己的回给我们，本地按它覆盖，避免来回推
+                val saved = api.putSettings(local)
+                val localTs = local.optLong("updated_at", 0L)
+                if (saved != null && saved.optLong("updated_at", 0L) > localTs) {
+                    SettingsSync.apply(context, saved)
+                }
+            }
+            SettingsAction.NONE -> Unit
+        }
+    }
+
+    /** 云端没有就推；云端更新就拉；时间相同但本地是「出厂状态」就拉。 */
+    private fun decide(local: JSONObject, remote: JSONObject?): SettingsAction {
+        val localTs = local.optLong("updated_at", 0L)
+        if (remote == null) {
+            return if (SettingsSync.isEmpty(local)) SettingsAction.NONE else SettingsAction.PUSH
+        }
+        val remoteTs = remote.optLong("updated_at", 0L)
+        return when {
+            remoteTs > localTs -> SettingsAction.APPLY
+            localTs > remoteTs -> SettingsAction.PUSH
+            SettingsSync.isEmpty(local) -> SettingsAction.APPLY
+            else -> SettingsAction.NONE
+        }
+    }
+
+    private fun parseJsonOrNull(text: String): JSONObject? = try {
+        JSONObject(text)
+    } catch (e: Exception) {
+        null
     }
 }
 

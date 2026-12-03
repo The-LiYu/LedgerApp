@@ -74,6 +74,8 @@ fun AppRoot() {
     val syncNow: () -> Unit = {
         scope.launch {
             withContext(Dispatchers.IO) { SyncEngine.sync(context, repo) }
+            // 云端可能把分类/预算整份覆盖过来，图标缓存与页面都要跟着刷新
+            CategoryEmoji.reload(CategoryStore(context))
             refresh += 1
         }
     }

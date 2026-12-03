@@ -37,7 +37,7 @@ class WebDavClient(
 
     private fun dirUrl(): String = root + dirSegments.joinToString("") { Uri.encode(it) + "/" }
 
-    private fun fileUrl(): String = dirUrl() + Uri.encode(fileName)
+    private fun fileUrl(name: String = fileName): String = dirUrl() + Uri.encode(name)
 
     /** 逐层建目录；已存在（405）不算错。 */
     private fun ensureDir() {
@@ -69,19 +69,36 @@ class WebDavClient(
 
     /** 把整库（含墓碑）覆盖写成云端快照。 */
     fun upload(rows: List<Tx>) {
-        ensureDir()
         val payload = JSONObject().apply {
             put("app", "ledgerbook")
             put("version", 2)
             put("saved_at", System.currentTimeMillis())
             put("txs", JSONArray().apply { rows.forEach { put(it.toJson()) } })
         }.toString()
-        val code = Http.status(client, req(fileUrl()).put(Http.jsonBody(payload)).build())
+        uploadText(fileName, payload)
+    }
+
+    /** 拉取同目录下的其它文本文件（设置快照）；不存在（404）返回 null。 */
+    fun downloadText(name: String): String? {
+        ensureDir()
+        val (code, body) = Http.codeAndBody(client, req(fileUrl(name)).get().build())
+        return when {
+            code == 404 -> null
+            code in 200..299 -> body
+            code == 401 || code == 403 -> throw ApiException(code, "WebDAV 账号或密码不正确")
+            else -> throw ApiException(code, "读取 $name 失败：HTTP $code")
+        }
+    }
+
+    /** 覆盖写入同目录下的文本文件。 */
+    fun uploadText(name: String, text: String) {
+        ensureDir()
+        val code = Http.status(client, req(fileUrl(name)).put(Http.jsonBody(text)).build())
         when {
             code in 200..299 -> Unit
             code == 401 || code == 403 -> throw ApiException(code, "WebDAV 账号或密码不正确")
             code == 507 -> throw ApiException(code, "云端空间不足")
-            else -> throw ApiException(code, "上传失败：HTTP $code")
+            else -> throw ApiException(code, "上传 $name 失败：HTTP $code")
         }
     }
 
@@ -121,5 +138,8 @@ class WebDavClient(
 
     companion object {
         const val DEFAULT_FILE = "ledger.json"
+
+        /** 分类 / 月预算这类设置，和账本放同一目录的另一份文件。 */
+        const val SETTINGS_FILE = "settings.json"
     }
 }

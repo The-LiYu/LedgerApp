@@ -44,6 +44,13 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_tx_day ON tx(day);
             CREATE INDEX IF NOT EXISTS idx_tx_updated ON tx(updated_at);
+
+            -- 键值表：目前只放客户端设置（分类顺序/图标、月预算）这一整份 JSON
+            CREATE TABLE IF NOT EXISTS meta (
+                key        TEXT PRIMARY KEY,
+                value      TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
             """
         )
         conn.commit()
@@ -107,7 +114,7 @@ def row_to_dict(r: sqlite3.Row) -> dict[str, Any]:
 def health() -> dict[str, Any]:
     with sqlite3.connect(DB_PATH) as conn:
         n = conn.execute("SELECT COUNT(*) FROM tx WHERE deleted=0").fetchone()[0]
-    return {"ok": True, "version": "1.0.0", "records": n, "ts": int(time.time() * 1000)}
+    return {"ok": True, "version": "1.1.0", "records": n, "ts": int(time.time() * 1000)}
 
 
 @app.get("/api/v1/sync", response_model=list[TxOut], dependencies=[Depends(auth)])
@@ -215,3 +222,36 @@ def stats(
         "balanceCents": totals["income"] - totals["expense"],
         "categories": cats,
     }
+
+
+class SettingsIn(BaseModel):
+    """整份客户端设置（JSON 字符串），按 updated_at 走 last-write-wins。"""
+
+    settings: str = Field(min_length=1, max_length=200_000)
+    updated_at: int = Field(default=0, ge=0)
+
+
+@app.get("/api/v1/settings", dependencies=[Depends(auth)])
+def get_settings(db: sqlite3.Connection = Depends(get_db)) -> dict[str, Any]:
+    row = db.execute("SELECT value, updated_at FROM meta WHERE key='settings'").fetchone()
+    if row is None:
+        return {"settings": None, "updated_at": 0}
+    return {"settings": row["value"], "updated_at": row["updated_at"]}
+
+
+@app.put("/api/v1/settings", dependencies=[Depends(auth)])
+def put_settings(payload: SettingsIn, db: sqlite3.Connection = Depends(get_db)) -> dict[str, Any]:
+    row = db.execute("SELECT value, updated_at FROM meta WHERE key='settings'").fetchone()
+    if row is not None and row["updated_at"] > payload.updated_at:
+        # 服务端更新，客户端提交的是旧设置：返回服务端这份，让客户端自己覆盖本地
+        return {"settings": row["value"], "updated_at": row["updated_at"], "saved": False}
+
+    db.execute(
+        """
+        INSERT INTO meta (key, value, updated_at) VALUES ('settings', ?, ?)
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at
+        """,
+        (payload.settings, payload.updated_at),
+    )
+    db.commit()
+    return {"settings": payload.settings, "updated_at": payload.updated_at, "saved": True}

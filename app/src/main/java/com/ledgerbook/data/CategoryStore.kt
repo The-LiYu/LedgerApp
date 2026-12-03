@@ -20,8 +20,8 @@ import org.json.JSONObject
  */
 class CategoryStore(context: Context) {
 
-    private val prefs = context.applicationContext
-        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val app = context.applicationContext
+    private val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     // ---------- 读 ----------
 
@@ -84,6 +84,7 @@ class CategoryStore(context: Context) {
         val order = order(type).toMutableList()
         if (!order.contains(name)) order.add(name)
         saveOrder(type, order)
+        SettingsSync.touch(app)
         return null
     }
 
@@ -100,6 +101,7 @@ class CategoryStore(context: Context) {
             saveCustom(type, custom(type).filterNot { it.name == name })
         }
         saveOrder(type, order(type).filterNot { it == name })
+        SettingsSync.touch(app)
         return null
     }
 
@@ -112,15 +114,50 @@ class CategoryStore(context: Context) {
         val item = list.removeAt(index)
         list.add(target, item)
         saveOrder(type, list.map { it.name })
+        SettingsSync.touch(app)
     }
 
     fun resetOrder(type: Int) {
         prefs.edit().remove(orderKey(type)).apply()
+        SettingsSync.touch(app)
     }
 
     /** 恢复默认：清掉排序和「删掉的预置分类」，回到出厂的整套分类。 */
     fun resetAll(type: Int) {
         prefs.edit().remove(orderKey(type)).remove(hiddenKey(type)).apply()
+        SettingsSync.touch(app)
+    }
+
+    // ---------- 云端同步：整份状态导出 / 导入 ----------
+
+    /** 支出、收入两套分类的原始存储（自定义、排序、隐藏名单），给同步用。 */
+    fun exportState(): JSONObject {
+        val out = JSONObject()
+        listOf(TYPE_EXPENSE, TYPE_INCOME).forEach { type ->
+            val part = JSONObject()
+            prefs.getString(customKey(type), null)?.let { part.put("custom", it) }
+            prefs.getString(orderKey(type), null)?.let { part.put("order", it) }
+            prefs.getString(hiddenKey(type), null)?.let { part.put("hidden", it) }
+            out.put(typeName(type), part)
+        }
+        return out
+    }
+
+    /** 用云端那份整体覆盖本地（不碰修改时间，由 SettingsSync 统一管）。 */
+    fun importState(state: JSONObject) {
+        val edit = prefs.edit()
+        listOf(TYPE_EXPENSE, TYPE_INCOME).forEach { type ->
+            val part = state.optJSONObject(typeName(type)) ?: return@forEach
+            listOf(
+                "custom" to customKey(type),
+                "order" to orderKey(type),
+                "hidden" to hiddenKey(type)
+            ).forEach { (field, key) ->
+                val value = part.optString(field, "")
+                if (value.isEmpty()) edit.remove(key) else edit.putString(key, value)
+            }
+        }
+        edit.apply()
     }
 
     // ---------- 存 ----------

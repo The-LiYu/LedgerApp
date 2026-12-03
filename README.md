@@ -10,7 +10,7 @@
 | 账单 | 左右滑动换月份；按月份切换、按天分组、当日小计；顶部三格汇总：支出 / 收入 / 结余（结余 = 上月结余 + 本月收入 − 本月支出），其下单独一块「上月结余」（按本月 1 号之前的累计结余自动算出，不计入本月收入）；设了月预算时显示「还能花多少」进度条（超 80% 变黄、超支变红）；点条目可看详情、编辑、删除（有二次确认）；右上角显示同步状态，点一下可手动同步 |
 | 统计 | 左右滑动换月份；本月结余大卡（含上月结转）+ 收入 / 支出 / 上月结余三格；近 6 个月支出走势柱状图 + 环比上月 + 日均；支出/收入分类占比条形图（按分类色板着色）；点某个分类弹出该分类本月全部账目，可编辑/删除 |
 | 搜索 | 关键词搜分类/备注，全部/支出/收入筛选；点开可编辑、删除 |
-| 设置 | 云端同步状态与手动同步、同步设置（内置服务器 / 自建服务器 / WebDAV，可测试连接）、月预算、分类管理入口、数据（导出 CSV / 从云端全量重拉）、本地笔数、版本与包名 |
+| 设置 | 云端同步状态与手动同步、同步设置（内置服务器 / 自建服务器 / WebDAV，可测试连接）、月预算、分类管理入口、数据（导出 CSV / 从云端全量重拉）、本地笔数、版本与包名；分类与月预算跟账目一起同步 |
 
 底部导航：账单 · 统计 · 记一笔（中间大圆）· 搜索 · 设置，整条 58dp，中间按钮 56dp。
 
@@ -36,6 +36,12 @@
 
 WebDAV 没有「按 updated_at 增量拉取」这种接口，所以走另一条路径：`GET` 云端 `ledger.json`（404 当空库）→ 按 uuid / updated_at 合并进本地 → 本地有改动或云端为空时，把整库（含墓碑）`PUT` 回去；目录逐层 `MKCOL` 自动建。本地干净、云端也有数据时不重写文件，免得每次同步都刷一遍网盘版本。整库单文件在几千笔的量级下比「每笔一个文件」简单也更稳，代价是两端同时同步时后写覆盖。
 
+分类（自定义 / 排序 / 隐藏名单）和月预算也同步，整份 JSON 走「后写胜出」：
+
+- 内置 / 自建服务器：`GET /api/v1/settings` 读、`PUT /api/v1/settings` 写，服务端存在 `meta` 表里，`updated_at` 更旧的那份会被拒并回传服务端版本。
+- WebDAV：和账本同目录的 `settings.json`，同样是拉下来比较时间再决定覆盖还是上传。
+- 改分类、改预算时本地时间戳自动前推；2.1 之前就有自定义内容的老数据在首次同步时按「刚改过」处理，不会被另一台设备的出厂设置盖掉；新装机器什么都没改时不会往云端推空设置。
+
 安全边界：
 
 - 内置服务器没有域名，443 用 CN=IP 的自签证书；`res/xml/network_security_config.xml` 只对这个 IP 固定信任内嵌的 `res/raw/ledger_cert.pem`，不做全局信任放宽。
@@ -47,7 +53,7 @@ WebDAV 没有「按 updated_at 增量拉取」这种接口，所以走另一条�
 
 | 文件 | 作用 |
 | --- | --- |
-| `server/app/main.py` | FastAPI + sqlite3，Bearer Token 鉴权，`/health` `/sync` `POST /tx` `DELETE /tx/{uuid}` `/tx` `/stats` |
+| `server/app/main.py` | FastAPI + sqlite3，Bearer Token 鉴权，`/health` `/sync` `POST /tx` `DELETE /tx/{uuid}` `/tx` `/stats`，2.1 起加 `GET/PUT /settings`（meta 表存整份设置） |
 | `server/requirements.txt` | fastapi / uvicorn |
 | `server/deploy/ledger-api.service` | systemd 单 worker，127.0.0.1:3011，内存上限 300M |
 | `server/ledger_cert.pem` | 服务器自签证书副本（App 内嵌用） |
@@ -60,6 +66,7 @@ app/src/main/java/com/ledgerbook/
   model/Tx.kt            账目实体
   data/LedgerDb.kt       SQLiteOpenHelper（v2 含同步列，带 v1→v2 迁移）+ LedgerRepo
   data/SyncConfigStore.kt  同步方式与凭据（SharedPreferences）
+  data/SettingsSync.kt   分类 / 月预算的整份快照与修改时间（LWW 同步用）
   net/Http.kt            公共 HTTP 层（OkHttp、超时、可选跳过证书校验）
   net/TxJson.kt          账目线上 JSON 格式（REST 与 WebDAV 共用）
   net/Api.kt             内置/自建服务器的 REST 客户端（base + token 可配）
@@ -107,10 +114,12 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 - minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
 - 换 token：不想重新打包就在「同步设置 → 自建服务器」里填新地址和 Token；要改默认值则改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包（服务器上的值：`sudo cat /opt/ledger/token`）。
+- 自建服务器要配套 2.1：把 `server/app/main.py` 更新上去并 `sudo systemctl restart ledger-api`，否则设置同步会提示「服务器还不支持分类/预算同步」（账目同步不受影响）。内置那台已经升到 1.1.0。
 - 换服务器/加域名：内置模式改 `API_BASE` 并相应更新 `network_security_config.xml` 与证书文件；临时换可以用「自建服务器」模式，不用重打包。
 
 ## 更新日志
 
+- **2.1.0**：分类（自定义 / 图标 / 排序 / 隐藏名单）和月预算也进同步——客户端打成一整份 JSON 按 `updated_at` 后写胜出；内置 / 自建服务器走新的 `GET/PUT /api/v1/settings`（`meta` 表，服务端已升级到 1.1.0），WebDAV 走同目录 `settings.json`；老数据首次同步按「刚改过」处理，不会被另一台设备的出厂设置覆盖，新装机器也不会推空设置；服务器没有 `/settings` 时只在设置页提示「服务器还不支持分类/预算同步」，不影响账目同步。
 - **2.0.1**：修 WebDAV 测试连接报 `Expected one of [OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, PATCH] but was MKCOL`——Android 自带的 `HttpURLConnection` 不允许 MKCOL 这类自定义方法，网络层整体换成 OkHttp（内置服务器、自建服务器的 REST 路径同样走 OkHttp，行为不变）。
 - **2.0.0**：云同步可自配置——设置页新增「同步设置」，同步方式在**内置服务器 / 自建服务器 / WebDAV** 之间随时切换，填完地址与凭据可以「测试连接」再保存，保存即作废旧水位、立刻重同步一次；WebDAV 走整库 JSON 快照（先 GET 云端 ledger.json、按 uuid 与 updated_at 合并进本地、再把整库含墓碑 PUT 回去，目录逐层 MKCOL 自动建），坚果云 / Nextcloud / Alist / 群晖都能用；自配置后端放开明文 http，自签证书另有「允许自签名证书」开关（只作用于自配置那条连接，内置服务器的固定证书不受影响）；换目标按配置签名自动重置增量水位，不同后端的水位互不污染。
 - **1.10.0**：写备注时备注框不再被输入法挡住——点开备注框后自绘数字键盘自动收起、底部导航让位，整页跟着键盘上移，备注框滚到键盘正上方；键盘上方只留「完成 / 保存」（保存成功自动收键盘）；选分类、改日期、切收支时也会顺手收掉键盘，数字键盘立刻回来。

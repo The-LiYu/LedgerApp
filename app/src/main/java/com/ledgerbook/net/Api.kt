@@ -63,4 +63,34 @@ class RestApi(
             if (e.code == 404) null else throw e
         }
     }
+
+    /**
+     * 云端整份设置（分类 / 月预算）；null 表示服务端还没存过。
+     * 老版本服务器没有这个接口，会抛 ApiException(404)，调用方据此提示「服务器要更新」。
+     */
+    fun getSettings(): JSONObject? {
+        val (code, body) = Http.codeAndBody(client, get("/settings"))
+        if (code == 404) throw ApiException(404, "服务器没有设置同步接口")
+        if (code !in 200..299) throw ApiException(code, "读取设置失败：HTTP $code")
+        val raw = JSONObject(body).optString("settings", "")
+        return if (raw.isBlank()) null else JSONObject(raw)
+    }
+
+    /** 上传整份设置；返回服务端最终那份（服务端更新时回传它自己的，交给调用方覆盖本地）。 */
+    fun putSettings(settings: JSONObject): JSONObject? {
+        val payload = JSONObject().apply {
+            put("settings", settings.toString())
+            put("updated_at", settings.optLong("updated_at", 0L))
+        }.toString()
+        val request = Request.Builder()
+            .url("$root/settings")
+            .header("Authorization", "Bearer $token")
+            .put(Http.jsonBody(payload))
+            .build()
+        val (code, body) = Http.codeAndBody(client, request)
+        if (code == 404) throw ApiException(404, "服务器没有设置同步接口")
+        if (code !in 200..299) throw ApiException(code, "保存设置失败：HTTP $code")
+        val raw = JSONObject(body).optString("settings", "")
+        return if (raw.isBlank()) null else JSONObject(raw)
+    }
 }
