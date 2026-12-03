@@ -12,8 +12,8 @@ android {
         applicationId = "com.ledgerbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 21
+        versionName = "2.0.1"
 
         // 云端 API（腾讯云 <host>，nginx 443 反代到本机 3011）
         buildConfigField("String", "API_BASE", "\"https://<host>/api/v1\"")
@@ -67,6 +67,9 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
+
+    // WebDAV 的 MKCOL 这类自定义方法，Android 自带 HttpURLConnection 不允许，只能用 OkHttp
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

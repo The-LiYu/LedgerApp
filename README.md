@@ -60,7 +60,7 @@ app/src/main/java/com/ledgerbook/
   model/Tx.kt            账目实体
   data/LedgerDb.kt       SQLiteOpenHelper（v2 含同步列，带 v1→v2 迁移）+ LedgerRepo
   data/SyncConfigStore.kt  同步方式与凭据（SharedPreferences）
-  net/Http.kt            公共 HTTP 层（超时、可选跳过证书校验）
+  net/Http.kt            公共 HTTP 层（OkHttp、超时、可选跳过证书校验）
   net/TxJson.kt          账目线上 JSON 格式（REST 与 WebDAV 共用）
   net/Api.kt             内置/自建服务器的 REST 客户端（base + token 可配）
   net/WebDav.kt          WebDAV 整库快照客户端（GET / PUT / MKCOL + Basic）
@@ -103,6 +103,7 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 ## 说明
 
 - 仍是 **debug 签名**，装手机自用没问题；长期分发要换正式 keystore。
+- 唯一的第三方运行依赖是 OkHttp（androidx 之外只有它）：WebDAV 要用 MKCOL 等自定义方法，Android 自带的 `HttpURLConnection` 只认七种标准方法。
 - minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
 - 换 token：不想重新打包就在「同步设置 → 自建服务器」里填新地址和 Token；要改默认值则改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包（服务器上的值：`sudo cat /opt/ledger/token`）。
@@ -110,6 +111,7 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 
 ## 更新日志
 
+- **2.0.1**：修 WebDAV 测试连接报 `Expected one of [OPTIONS, GET, HEAD, POST, PUT, DELETE, TRACE, PATCH] but was MKCOL`——Android 自带的 `HttpURLConnection` 不允许 MKCOL 这类自定义方法，网络层整体换成 OkHttp（内置服务器、自建服务器的 REST 路径同样走 OkHttp，行为不变）。
 - **2.0.0**：云同步可自配置——设置页新增「同步设置」，同步方式在**内置服务器 / 自建服务器 / WebDAV** 之间随时切换，填完地址与凭据可以「测试连接」再保存，保存即作废旧水位、立刻重同步一次；WebDAV 走整库 JSON 快照（先 GET 云端 ledger.json、按 uuid 与 updated_at 合并进本地、再把整库含墓碑 PUT 回去，目录逐层 MKCOL 自动建），坚果云 / Nextcloud / Alist / 群晖都能用；自配置后端放开明文 http，自签证书另有「允许自签名证书」开关（只作用于自配置那条连接，内置服务器的固定证书不受影响）；换目标按配置签名自动重置增量水位，不同后端的水位互不污染。
 - **1.10.0**：写备注时备注框不再被输入法挡住——点开备注框后自绘数字键盘自动收起、底部导航让位，整页跟着键盘上移，备注框滚到键盘正上方；键盘上方只留「完成 / 保存」（保存成功自动收键盘）；选分类、改日期、切收支时也会顺手收掉键盘，数字键盘立刻回来。
 - **1.9.1**：账单页加「上月结余」——三格汇总（支出/收入/结余）下面单独一块，显示本月 1 号之前所有账目的累计结余，结余 = 上月结余 + 本月收入 − 本月支出；上月结余不写入数据库、不重复结转，改历史账目会自动重算，也不进本月收入合计；统计页同步口径（结余含上月结转，并单独列出上月结余）。

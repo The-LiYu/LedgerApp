@@ -1,11 +1,12 @@
 package com.ledgerbook.net
 
 import android.net.Uri
-import android.util.Base64
 import com.ledgerbook.model.Tx
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
 
 /**
  * WebDAV 客户端：把整库账目当成「一个 JSON 快照文件」存取。
@@ -14,7 +15,8 @@ import java.net.HttpURLConnection
  * 所以这里用单文件快照：拉下来 → 按 uuid/updated_at 合并进本地 → 把合并后的整库 PUT 回去。
  * 账目量级（几千笔、几百 KB）下这比逐笔文件简单也更稳，任何标准 WebDAV 都能用。
  *
- * 协议层只用 GET / PUT / MKCOL + Basic 认证，坚果云、Nextcloud、Alist、群晖都能对上。
+ * 协议层只用 GET / PUT / MKCOL + Basic 认证（走 OkHttp，因为 Android 自带的
+ * HttpURLConnection 不允许 MKCOL 这类自定义方法）。
  */
 class WebDavClient(
     url: String,
@@ -22,20 +24,16 @@ class WebDavClient(
     private val pass: String,
     dir: String,
     file: String,
-    private val insecure: Boolean
+    insecure: Boolean
 ) {
     private val root: String = if (url.endsWith("/")) url else "$url/"
     private val dirSegments: List<String> = dir.trim().trim('/').split('/').filter { it.isNotBlank() }
     private val fileName: String = file.trim().ifEmpty { DEFAULT_FILE }
+    private val client: OkHttpClient = Http.client(insecure)
+    private val auth: String = Credentials.basic(user, pass, Charsets.UTF_8)
 
-    private fun authHeader(): String =
-        "Basic " + Base64.encodeToString("$user:$pass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-
-    private fun open(target: String, method: String, readTimeout: Int = Http.READ_TIMEOUT): HttpURLConnection {
-        val conn = Http.open(target, method, insecure, readTimeout = readTimeout)
-        conn.setRequestProperty("Authorization", authHeader())
-        return conn
-    }
+    private fun req(target: String): Request.Builder =
+        Request.Builder().url(target).header("Authorization", auth)
 
     private fun dirUrl(): String = root + dirSegments.joinToString("") { Uri.encode(it) + "/" }
 
@@ -46,12 +44,7 @@ class WebDavClient(
         var acc = root
         for (segment in dirSegments) {
             acc += Uri.encode(segment) + "/"
-            val conn = open(acc, "MKCOL")
-            val code = try {
-                conn.responseCode
-            } finally {
-                conn.disconnect()
-            }
+            val code = Http.status(client, req(acc).method("MKCOL", null).build())
             when {
                 code in 200..299 || code == 405 -> Unit // 201 新建 / 405 本来就有
                 code == 401 || code == 403 -> throw ApiException(code, "账号或密码不正确")
@@ -65,22 +58,13 @@ class WebDavClient(
     /** 拉取云端快照；文件不存在（404）当作空。 */
     fun download(): List<Tx> {
         ensureDir()
-        val conn = open(fileUrl(), "GET")
-        val code = conn.responseCode
-        if (code == 404) {
-            conn.disconnect()
-            return emptyList()
+        val (code, body) = Http.codeAndBody(client, req(fileUrl()).get().build())
+        when {
+            code == 404 -> return emptyList()
+            code == 401 || code == 403 -> throw ApiException(code, "WebDAV 账号或密码不正确")
+            code !in 200..299 -> throw ApiException(code, "读取失败：HTTP $code")
         }
-        if (code == 401 || code == 403) {
-            conn.disconnect()
-            throw ApiException(code, "WebDAV 账号或密码不正确")
-        }
-        val text = try {
-            Http.text(conn)
-        } finally {
-            conn.disconnect()
-        }
-        return parse(text)
+        return parse(body)
     }
 
     /** 把整库（含墓碑）覆盖写成云端快照。 */
@@ -92,15 +76,7 @@ class WebDavClient(
             put("saved_at", System.currentTimeMillis())
             put("txs", JSONArray().apply { rows.forEach { put(it.toJson()) } })
         }.toString()
-        val conn = open(fileUrl(), "PUT", readTimeout = 30000)
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-        conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-        val code = try {
-            conn.responseCode
-        } finally {
-            conn.disconnect()
-        }
+        val code = Http.status(client, req(fileUrl()).put(Http.jsonBody(payload)).build())
         when {
             code in 200..299 -> Unit
             code == 401 || code == 403 -> throw ApiException(code, "WebDAV 账号或密码不正确")
@@ -112,12 +88,7 @@ class WebDavClient(
     /** 测试连接：能建目录、能读文件就算通。 */
     fun probe(): String {
         ensureDir()
-        val conn = open(fileUrl(), "GET")
-        val code = try {
-            conn.responseCode
-        } finally {
-            conn.disconnect()
-        }
+        val code = Http.status(client, req(fileUrl()).get().build())
         return when (code) {
             200 -> "连接成功，云端已有 $fileName"
             404 -> "连接成功，云端还没有账本文件"
