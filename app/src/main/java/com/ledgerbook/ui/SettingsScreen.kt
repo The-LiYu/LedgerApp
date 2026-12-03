@@ -38,6 +38,7 @@ import com.ledgerbook.BuildConfig
 import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerRepo
+import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.net.SyncState
@@ -53,11 +54,24 @@ fun SettingsScreen(
     val context = LocalContext.current
     val store = remember { CategoryStore(context) }
     val budgetStore = remember { BudgetStore(context) }
+    val syncCfg = remember(refresh) { SyncConfigStore(context).load() }
     var budget by remember(refresh) { mutableStateOf(budgetStore.monthly()) }
     var showBudget by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var showCategory by remember { mutableStateOf(false) }
+    var showSyncCfg by remember { mutableStateOf(false) }
     var catType by remember { mutableIntStateOf(TYPE_EXPENSE) }
+
+    if (showSyncCfg) {
+        SyncSettingsScreen(
+            onBack = { showSyncCfg = false },
+            onSaved = {
+                showSyncCfg = false
+                onSync()
+            }
+        )
+        return
+    }
 
     if (showCategory) {
         CategoryManageScreen(
@@ -94,7 +108,7 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "账目保存在本机 SQLite，联网后与自建服务器双向同步。",
+                text = "账目保存在本机 SQLite，联网后与云端双向同步。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -107,6 +121,8 @@ fun SettingsScreen(
             ) { Text(if (SyncState.syncing) "同步中…" else "立即同步") }
         }
 
+        SettingRow(title = "同步设置", subtitle = syncCfg.summary()) { showSyncCfg = true }
+
         SettingRow(
             title = "月预算",
             subtitle = if (budget > 0L) "每月 ${formatMoney(budget)}，账单页显示还能花多少"
@@ -117,7 +133,8 @@ fun SettingsScreen(
 
         SettingCard("数据") {
             InfoLine("本地账目", "$total 笔")
-            InfoLine("同步服务器", "<host>")
+            InfoLine("同步方式", syncCfg.mode.label)
+            InfoLine("同步目标", syncCfg.summary().substringAfter("· "))
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = {

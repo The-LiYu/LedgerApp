@@ -10,7 +10,7 @@
 | 账单 | 左右滑动换月份；按月份切换、按天分组、当日小计；顶部三格汇总：支出 / 收入 / 结余（结余 = 上月结余 + 本月收入 − 本月支出），其下单独一块「上月结余」（按本月 1 号之前的累计结余自动算出，不计入本月收入）；设了月预算时显示「还能花多少」进度条（超 80% 变黄、超支变红）；点条目可看详情、编辑、删除（有二次确认）；右上角显示同步状态，点一下可手动同步 |
 | 统计 | 左右滑动换月份；本月结余大卡（含上月结转）+ 收入 / 支出 / 上月结余三格；近 6 个月支出走势柱状图 + 环比上月 + 日均；支出/收入分类占比条形图（按分类色板着色）；点某个分类弹出该分类本月全部账目，可编辑/删除 |
 | 搜索 | 关键词搜分类/备注，全部/支出/收入筛选；点开可编辑、删除 |
-| 设置 | 云端同步状态与手动同步、月预算、分类管理入口、数据（导出 CSV / 从云端全量重拉）、本地笔数、版本与包名 |
+| 设置 | 云端同步状态与手动同步、同步设置（内置服务器 / 自建服务器 / WebDAV，可测试连接）、月预算、分类管理入口、数据（导出 CSV / 从云端全量重拉）、本地笔数、版本与包名 |
 
 底部导航：账单 · 统计 · 记一笔（中间大圆）· 搜索 · 设置，整条 58dp，中间按钮 56dp。
 
@@ -26,13 +26,22 @@
 3. 后拉：按服务端 `updated_at` 水位增量拉 `GET /sync?since=`，合并规则是本地无则插入、云端更新更晚则覆盖、本地有未上传改动则保留本地。
 4. 删除是软删除（墓碑），保证多端都能收到「这条删了」。
 
-云端地址与 token 编译期注入，见 `app/build.gradle.kts` 的 `API_BASE` / `API_TOKEN`：
+同步目标在 App 里可以换（设置 → 同步设置），三种模式：
 
-```
-https://<host>/api/v1     # nginx 443 反代到本机 127.0.0.1:3011
-```
+| 模式 | 说明 |
+| --- | --- |
+| 内置服务器 | 默认。地址与 token 编译期注入，见 `app/build.gradle.kts` 的 `API_BASE` / `API_TOKEN`：`https://<host>/api/v1`（nginx 443 反代到本机 127.0.0.1:3011） |
+| 自建服务器 | 把 `server/` 部署到别处后填地址 + Token；协议与内置一致，仍是「逐笔推 + 水位增量拉」 |
+| WebDAV | 坚果云 / Nextcloud / Alist / 群晖等，整库存成一个 JSON 快照文件 |
 
-服务器没有域名，443 用 CN=IP 的自签证书，App 通过 `res/xml/network_security_config.xml` 内嵌 `res/raw/ledger_cert.pem` 只信任这一张证书（不做全局信任放宽）。
+WebDAV 没有「按 updated_at 增量拉取」这种接口，所以走另一条路径：`GET` 云端 `ledger.json`（404 当空库）→ 按 uuid / updated_at 合并进本地 → 本地有改动或云端为空时，把整库（含墓碑）`PUT` 回去；目录逐层 `MKCOL` 自动建。本地干净、云端也有数据时不重写文件，免得每次同步都刷一遍网盘版本。整库单文件在几千笔的量级下比「每笔一个文件」简单也更稳，代价是两端同时同步时后写覆盖。
+
+安全边界：
+
+- 内置服务器没有域名，443 用 CN=IP 的自签证书；`res/xml/network_security_config.xml` 只对这个 IP 固定信任内嵌的 `res/raw/ledger_cert.pem`，不做全局信任放宽。
+- 自配置后端的地址运行时才知道，静态配置里列不出来，所以基础配置放开了明文 http（家里 NAS / 局域网 WebDAV 常见），https 走系统 CA。
+- 自签名 https 要单独打开「允许自签名证书」开关；它只影响自配置后端那条连接，内置服务器仍走固定证书。
+- WebDAV 账号密码明文存在本机应用私有目录的 SharedPreferences（`ledger_sync_config`），已用 `res/xml/backup_rules.xml`、`data_extraction_rules.xml` 排除出系统备份与换机迁移。
 
 后端在 `server/`，与服务器 `/opt/ledger/` 同源：
 
@@ -50,13 +59,18 @@ app/src/main/java/com/ledgerbook/
   MainActivity.kt        单 Activity + 底部导航 + 同步触发
   model/Tx.kt            账目实体
   data/LedgerDb.kt       SQLiteOpenHelper（v2 含同步列，带 v1→v2 迁移）+ LedgerRepo
-  net/Api.kt             HttpURLConnection 极简 REST 客户端
-  net/Sync.kt            同步引擎 + 同步状态
+  data/SyncConfigStore.kt  同步方式与凭据（SharedPreferences）
+  net/Http.kt            公共 HTTP 层（超时、可选跳过证书校验）
+  net/TxJson.kt          账目线上 JSON 格式（REST 与 WebDAV 共用）
+  net/Api.kt             内置/自建服务器的 REST 客户端（base + token 可配）
+  net/WebDav.kt          WebDAV 整库快照客户端（GET / PUT / MKCOL + Basic）
+  net/Sync.kt            同步引擎（按模式分发）+ 同步状态
   ui/AddScreen.kt        记一笔
   ui/ListScreen.kt       账单（含云同步状态条）
   ui/StatScreen.kt       统计
   ui/SearchScreen.kt     搜索
-  ui/SettingsScreen.kt   设置（同步/分类入口/数据/关于）
+  ui/SettingsScreen.kt   设置（同步/同步设置入口/分类入口/数据/关于）
+  ui/SyncSettingsScreen.kt  同步设置页（模式、地址、凭据、测试连接）
   ui/BottomBar.kt        底部五项导航（中间大圆记一笔）
   ui/Common.kt           月份条、账目行等公共组件
   ui/Format.kt           金额/日期格式化、分类取色
@@ -66,7 +80,8 @@ app/src/main/java/com/ledgerbook/
   ui/CategoryIcons.kt    图标库与常用分类建议
   ui/CategoryManageScreen.kt  分类管理页（新建/图标/排序/删除，含预置分类）
 res/raw/ledger_cert.pem  服务器证书
-res/xml/network_security_config.xml  仅对该 IP 信任自签证书
+res/xml/network_security_config.xml  内置服务器固定信任自签证书；基础配置放开明文
+res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/迁移
 ```
 
 ## 构建
@@ -90,11 +105,12 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 - 仍是 **debug 签名**，装手机自用没问题；长期分发要换正式 keystore。
 - minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
-- 换 token：服务器 `sudo cat /opt/ledger/token`，同步改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包。
-- 换服务器/加域名：改 `API_BASE`，并相应更新 `network_security_config.xml` 与证书文件。
+- 换 token：不想重新打包就在「同步设置 → 自建服务器」里填新地址和 Token；要改默认值则改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包（服务器上的值：`sudo cat /opt/ledger/token`）。
+- 换服务器/加域名：内置模式改 `API_BASE` 并相应更新 `network_security_config.xml` 与证书文件；临时换可以用「自建服务器」模式，不用重打包。
 
 ## 更新日志
 
+- **2.0.0**：云同步可自配置——设置页新增「同步设置」，同步方式在**内置服务器 / 自建服务器 / WebDAV** 之间随时切换，填完地址与凭据可以「测试连接」再保存，保存即作废旧水位、立刻重同步一次；WebDAV 走整库 JSON 快照（先 GET 云端 ledger.json、按 uuid 与 updated_at 合并进本地、再把整库含墓碑 PUT 回去，目录逐层 MKCOL 自动建），坚果云 / Nextcloud / Alist / 群晖都能用；自配置后端放开明文 http，自签证书另有「允许自签名证书」开关（只作用于自配置那条连接，内置服务器的固定证书不受影响）；换目标按配置签名自动重置增量水位，不同后端的水位互不污染。
 - **1.10.0**：写备注时备注框不再被输入法挡住——点开备注框后自绘数字键盘自动收起、底部导航让位，整页跟着键盘上移，备注框滚到键盘正上方；键盘上方只留「完成 / 保存」（保存成功自动收键盘）；选分类、改日期、切收支时也会顺手收掉键盘，数字键盘立刻回来。
 - **1.9.1**：账单页加「上月结余」——三格汇总（支出/收入/结余）下面单独一块，显示本月 1 号之前所有账目的累计结余，结余 = 上月结余 + 本月收入 − 本月支出；上月结余不写入数据库、不重复结转，改历史账目会自动重算，也不进本月收入合计；统计页同步口径（结余含上月结转，并单独列出上月结余）。
 - **1.8.3**：记一笔页切收支也改成两页对滑（分类格滑出/滑入，不再是瞬时替换），日期与备注区保持原地不动、不闪不丢焦点；「上次金额」提示改到 IO 线程查，切收支/换分类的那一帧不再被数据库查询卡住。

@@ -211,6 +211,9 @@ class LedgerRepo(private val helper: LedgerDb) {
     /** 全部未删除的账目，按日期升序（导出 CSV 用）。 */
     fun all(): List<Tx> = queryRows("deleted = 0", null).sortedBy { it.day }
 
+    /** 全部行，含墓碑（WebDAV 整库快照要带上删除记录，别端才知道哪笔被删了）。 */
+    fun allRows(): List<Tx> = queryRows(null, null)
+
     /** 某分类上一次记的金额（分），记账页做「上次」提示用。 */
     fun lastAmount(type: Int, category: String): Long? {
         helper.readableDatabase.rawQuery(

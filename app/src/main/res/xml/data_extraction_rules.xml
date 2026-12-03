@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+ 的备份 / 换机迁移：同步配置里有 WebDAV 账号密码，不带走 -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="ledger_sync_config.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="ledger_sync_config.xml" />
+    </device-transfer>
+</data-extraction-rules>
