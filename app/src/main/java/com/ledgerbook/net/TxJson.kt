@@ -1,6 +1,7 @@
 package com.ledgerbook.net
 
 import com.ledgerbook.model.Tx
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -31,3 +32,13 @@ internal fun JSONObject.toTx(): Tx = Tx(
     deleted = optInt("deleted", 0),
     dirty = 0
 )
+
+/** 数组转账目列表；空 uuid 的行（服务端异常数据）直接跳过。 */
+internal fun JSONArray.toTxList(): List<Tx> {
+    val out = ArrayList<Tx>(length())
+    for (i in 0 until length()) {
+        val tx = optJSONObject(i)?.toTx() ?: continue
+        if (tx.uuid.isNotEmpty()) out.add(tx)
+    }
+    return out
+}

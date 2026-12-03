@@ -11,6 +11,8 @@ import com.ledgerbook.data.SettingsSync
 import com.ledgerbook.data.SyncConfig
 import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.data.SyncMode
+import com.ledgerbook.model.Tx
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -54,23 +56,25 @@ object SyncEngine {
             if (prefs.getString(KEY_SIG, null) != cfg.signature()) {
                 prefs.edit().putLong(KEY_SINCE, 0L).putString(KEY_SIG, cfg.signature()).apply()
             }
-            when (cfg.mode) {
-                SyncMode.WEBDAV -> syncWebDav(cfg, repo)
-                else -> syncRest(cfg, repo, prefs)
-            }
 
-            // 账目同步完再同步设置；设置这块失败不影响账目同步的结论
             SyncState.settingsNote = null
-            try {
-                syncSettings(app, cfg)
-            } catch (e: ApiException) {
-                SyncState.settingsNote = if (e.code == 404) {
-                    "服务器还不支持分类/预算同步（要更新 server）"
-                } else {
-                    "设置同步失败：${e.message}"
+            if (cfg.mode == SyncMode.WEBDAV) {
+                // 账目和设置在同一份快照文件里，一次读写完成
+                syncWebDav(app, cfg, repo)
+            } else {
+                syncRest(cfg, repo, prefs)
+                // 账目同步完再同步设置；设置这块失败不影响账目同步的结论
+                try {
+                    syncSettingsRest(app, cfg)
+                } catch (e: ApiException) {
+                    SyncState.settingsNote = if (e.code == 404) {
+                        "服务器还不支持分类/预算同步（要更新 server）"
+                    } else {
+                        "设置同步失败：${e.message}"
+                    }
+                } catch (e: Exception) {
+                    SyncState.settingsNote = "设置同步失败：" + (e.message ?: e.javaClass.simpleName)
                 }
-            } catch (e: Exception) {
-                SyncState.settingsNote = "设置同步失败：" + (e.message ?: e.javaClass.simpleName)
             }
 
             SyncState.pending = repo.dirtyCount()
@@ -115,10 +119,10 @@ object SyncEngine {
     }
 
     /**
-     * WebDAV：整库单文件快照。
+     * WebDAV：整库单文件快照，顶层 `txs` 放账目、`settings` 放分类/预算，一份文件一次读写。
      * 先拉再合再写回——顺序反了的话，云端有、本地还没有的账会被整库上传冲掉。
      */
-    private fun syncWebDav(cfg: SyncConfig, repo: LedgerRepo) {
+    private fun syncWebDav(context: Context, cfg: SyncConfig, repo: LedgerRepo) {
         val dav = WebDavClient(
             url = cfg.davUrl,
             user = cfg.davUser,
@@ -127,18 +131,38 @@ object SyncEngine {
             file = cfg.davFile,
             insecure = cfg.insecure
         )
-        val dirtyBefore = repo.dirtyRows().size
-        val remote = dav.download()
-        repo.mergeRemote(remote)
+        val localSettings = SettingsSync.snapshot(context)
 
-        // 本地没改动、云端也已经有数据时不必每次重写整库文件
-        if (dirtyBefore > 0 || remote.isEmpty()) {
-            val all = repo.allRows()
-            if (all.isNotEmpty()) {
-                dav.upload(all)
-                all.forEach { repo.markClean(it.id) }
-            }
+        val remote = dav.downloadSnapshot()
+        repo.mergeRemote(remote?.optJSONArray("txs")?.toTxList() ?: emptyList())
+
+        val remoteSettings = remote?.optJSONObject("settings")
+        val action = decide(localSettings, remoteSettings)
+        if (action == SettingsAction.APPLY && remoteSettings != null) {
+            SettingsSync.apply(context, remoteSettings)
         }
+
+        val needTxUpload = repo.dirtyRows().isNotEmpty() || remote == null
+        val needSettingsUpload = action == SettingsAction.PUSH
+        if (!needTxUpload && !needSettingsUpload) return
+
+        val rows = repo.allRows()
+        // 云端本来就空、本地也空：不用写一份空文件上去
+        if (rows.isEmpty() && !needSettingsUpload) return
+
+        val settingsToSave =
+            if (action == SettingsAction.APPLY && remoteSettings != null) remoteSettings else localSettings
+        dav.uploadSnapshot(buildSnapshot(rows, settingsToSave))
+        rows.forEach { repo.markClean(it.id) }
+    }
+
+    /** 云端文件的结构：账目与设置各占一个键，互不覆盖。 */
+    private fun buildSnapshot(rows: List<Tx>, settings: JSONObject): JSONObject = JSONObject().apply {
+        put("app", "ledgerbook")
+        put("version", 3)
+        put("saved_at", System.currentTimeMillis())
+        put("txs", JSONArray().apply { rows.forEach { put(it.toJson()) } })
+        put("settings", settings)
     }
 
     private fun apiFor(cfg: SyncConfig): RestApi =
@@ -151,30 +175,11 @@ object SyncEngine {
     private enum class SettingsAction { NONE, APPLY, PUSH }
 
     /**
-     * 分类 / 月预算这类设置：整份 JSON 按 updated_at 后写胜出。
-     * 两边都没改动时不发请求；服务器没有 /settings（老版本）会抛 404，由调用方提示。
+     * 内置 / 自建服务器上的设置同步：`GET/PUT /settings`，整份 JSON 按 updated_at 后写胜出。
+     * 服务器没有这个接口（老版本）会抛 404，由调用方在设置页提示。
      */
-    private fun syncSettings(context: Context, cfg: SyncConfig) {
+    private fun syncSettingsRest(context: Context, cfg: SyncConfig) {
         val local = SettingsSync.snapshot(context)
-
-        if (cfg.mode == SyncMode.WEBDAV) {
-            val dav = WebDavClient(
-                url = cfg.davUrl,
-                user = cfg.davUser,
-                pass = cfg.davPass,
-                dir = cfg.davDir,
-                file = cfg.davFile,
-                insecure = cfg.insecure
-            )
-            val remote = dav.downloadText(WebDavClient.SETTINGS_FILE)?.let { parseJsonOrNull(it) }
-            when (decide(local, remote)) {
-                SettingsAction.APPLY -> remote?.let { SettingsSync.apply(context, it) }
-                SettingsAction.PUSH -> dav.uploadText(WebDavClient.SETTINGS_FILE, local.toString())
-                SettingsAction.NONE -> Unit
-            }
-            return
-        }
-
         val api = apiFor(cfg)
         val remote = api.getSettings()
         when (decide(local, remote)) {
@@ -204,12 +209,6 @@ object SyncEngine {
             SettingsSync.isEmpty(local) -> SettingsAction.APPLY
             else -> SettingsAction.NONE
         }
-    }
-
-    private fun parseJsonOrNull(text: String): JSONObject? = try {
-        JSONObject(text)
-    } catch (e: Exception) {
-        null
     }
 }
 

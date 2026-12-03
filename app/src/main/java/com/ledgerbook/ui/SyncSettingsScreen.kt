@@ -221,7 +221,7 @@ fun SyncSettingsScreen(
                     Field("账号", davUser, { davUser = it }, "登录名 / 邮箱")
                     Field("密码", davPass, { davPass = it }, "应用密码（坚果云要用「应用密码」）", password = true)
                     Field("目录", davDir, { davDir = it }, "LedgerApp")
-                    Field("文件名", davFile, { davFile = it }, "ledger.json")
+                    Field("文件名", davFile, { davFile = it }, "ledger.json（只要文件名，不用带路径）")
                 }
 
                 SyncMode.BUILTIN -> {
@@ -254,7 +254,8 @@ fun SyncSettingsScreen(
 
             if (mode == SyncMode.WEBDAV) {
                 Text(
-                    text = "WebDAV 每次同步是「拉整库 → 按 uuid 合并 → 写回整库」，目录不存在会自动建；" +
+                    text = "账目和设置（分类 / 月预算）都存在这同一个文件里，不会再另建 settings.json；" +
+                        "每次同步是「拉整库 → 按 uuid 合并 → 写回整库」，目录不存在会自动建；" +
                         "同一时间只在一台设备上同步最稳。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
