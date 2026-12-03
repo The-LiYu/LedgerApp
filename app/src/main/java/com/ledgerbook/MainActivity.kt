@@ -6,7 +6,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -19,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerDb
 import com.ledgerbook.data.LedgerRepo
@@ -80,18 +84,30 @@ fun AppRoot() {
         syncNow()
     }
 
+    // 系统输入法弹出时收起底部导航（本来也被键盘挡住），把空间留给「记一笔」的备注框
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
     Scaffold(
         bottomBar = {
-            LedgerBottomBar(
-                selected = tab,
-                onSelect = { index ->
-                    if (index == TAB_ADD) editing = null
-                    tab = index
-                }
-            )
+            if (!imeVisible) {
+                LedgerBottomBar(
+                    selected = tab,
+                    onSelect = { index ->
+                        if (index == TAB_ADD) editing = null
+                        tab = index
+                    }
+                )
+            }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        // consumeWindowInsets：告诉下层「Scaffold 的这部分留白已经加过了」，
+        // 页面里再用 imePadding 时才不会把底部导航/导航条的高度重复算一遍
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+        ) {
             Crossfade(
                 targetState = tab,
                 animationSpec = tween(durationMillis = 220),

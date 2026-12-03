@@ -71,18 +71,19 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 
 ## 构建
 
-工具链是全项目共用的，放在 `D:\DevEnv`（`jdk-21` / `android-sdk` / `gradle`），已设好用户级环境变量 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`，新开的终端直接能构建，不用再手动指路径。
+工具链是全项目共用的：JDK 21 在 `E:\Env\java\jdk21`，Android SDK 在 `E:\Env\android\sdk`，Gradle 用户目录在 `D:\DevEnv\gradle`。已设好用户级环境变量 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`，新开的终端直接能构建，不用再手动指路径。
 
 ```powershell
 .\build-apk.ps1
 # 手动（脚本已自动设好下列变量，单独执行时需要）：
-#   $env:JAVA_HOME="D:\DevEnv\jdk-21"
-#   $env:ANDROID_HOME="D:\DevEnv\android-sdk"
+#   $env:JAVA_HOME="E:\Env\java\jdk21"
+#   $env:ANDROID_HOME="E:\Env\android\sdk"
+#   $env:ANDROID_SDK_ROOT="E:\Env\android\sdk"
 #   $env:GRADLE_USER_HOME="D:\DevEnv\gradle"
 #   .\gradlew.bat --no-daemon assembleDebug
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.9.1.apk`。
+产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.10.0.apk`。
 
 ## 说明
 
@@ -94,6 +95,7 @@ res/xml/network_security_config.xml  仅对该 IP 信任自签证书
 
 ## 更新日志
 
+- **1.10.0**：写备注时备注框不再被输入法挡住——点开备注框后自绘数字键盘自动收起、底部导航让位，整页跟着键盘上移，备注框滚到键盘正上方；键盘上方只留「完成 / 保存」（保存成功自动收键盘）；选分类、改日期、切收支时也会顺手收掉键盘，数字键盘立刻回来。
 - **1.9.1**：账单页加「上月结余」——三格汇总（支出/收入/结余）下面单独一块，显示本月 1 号之前所有账目的累计结余，结余 = 上月结余 + 本月收入 − 本月支出；上月结余不写入数据库、不重复结转，改历史账目会自动重算，也不进本月收入合计；统计页同步口径（结余含上月结转，并单独列出上月结余）。
 - **1.8.3**：记一笔页切收支也改成两页对滑（分类格滑出/滑入，不再是瞬时替换），日期与备注区保持原地不动、不闪不丢焦点；「上次金额」提示改到 IO 线程查，切收支/换分类的那一帧不再被数据库查询卡住。
 - **1.8.2**：修换页动画的闪帧与卡顿——账单页/统计页改成真正的两页对滑（旧页滑出、新页滑入，两页同时在场，不再有「内容瞬间替换」的一帧闪动），去掉逐帧透明度混合，改走 graphicsLayer 位移，300ms 缓出；记一笔页切收支改成「新内容一开始就摆在偏移位再滑回」，同样不再闪；换页动画进行中关掉非当前页的手势，连滑不会跳两月。

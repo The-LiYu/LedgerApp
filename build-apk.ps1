@@ -1,17 +1,23 @@
 $ErrorActionPreference = "Stop"
 
-# 记账本 APK 构建脚本：复用本机共用的 Android 工具链（D:\DevEnv，全项目共用）
+# 记账本 APK 构建脚本：复用本机共用的 Android 工具链
+# JDK / Android SDK 在 E:\Env，Gradle 用户目录（依赖缓存与 wrapper）还在 D:\DevEnv\gradle
 $projectRoot = $PSScriptRoot
-$envRoot = "D:\DevEnv"
-if (-not (Test-Path $envRoot)) {
-    throw "找不到构建环境 $envRoot（JDK / Android SDK / Gradle）。"
-}
-$androidHome = Join-Path $envRoot "android-sdk"
 
-$env:JAVA_HOME = Join-Path $envRoot "jdk-21"
+$jdkHome = "E:\Env\java\jdk21"
+$androidHome = "E:\Env\android\sdk"
+$gradleHome = "D:\DevEnv\gradle"
+
+foreach ($path in @($jdkHome, $androidHome, $gradleHome)) {
+    if (-not (Test-Path $path)) {
+        throw "找不到构建环境 $path（JDK / Android SDK / Gradle 用户目录）。"
+    }
+}
+
+$env:JAVA_HOME = $jdkHome
 $env:ANDROID_HOME = $androidHome
 $env:ANDROID_SDK_ROOT = $androidHome
-$env:GRADLE_USER_HOME = Join-Path $envRoot "gradle"
+$env:GRADLE_USER_HOME = $gradleHome
 $env:PATH = "$($env:JAVA_HOME)\bin;$env:PATH"
 
 Push-Location $projectRoot

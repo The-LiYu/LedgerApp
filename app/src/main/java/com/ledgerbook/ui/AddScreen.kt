@@ -18,9 +18,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -45,9 +48,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -58,6 +64,7 @@ import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -80,6 +87,10 @@ fun AddScreen(
     var day by remember(initial) { mutableStateOf(initial?.day ?: todayString()) }
     var showPicker by remember { mutableStateOf(false) }
     var customTick by remember { mutableIntStateOf(0) }
+    // 是否正在写备注：此时数字键盘让位给系统输入法，备注框要贴在输入法上方
+    var noteFocused by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+    val focusManager = LocalFocusManager.current
     val store = remember { CategoryStore(context) }
     val presets = if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES
 
@@ -94,6 +105,16 @@ fun AddScreen(
         value = withContext(Dispatchers.IO) { repo.lastAmount(type, category) }
     }
     val lastAmount = lastAmountState.value
+
+    // 写备注时输入法是一帧帧顶起来的，可视高度一直在变；跟着滚到底，
+    // 备注框（滚动区最后一个元素）就一直露在键盘上方，不会被挡住
+    LaunchedEffect(noteFocused) {
+        if (!noteFocused) return@LaunchedEffect
+        repeat(30) {
+            scrollState.scrollTo(scrollState.maxValue)
+            delay(16)
+        }
+    }
 
     fun pressKey(key: String) {
         amount = when (key) {
@@ -126,6 +147,8 @@ fun AddScreen(
             if (initial == null) repo.insert(tx) else repo.update(tx)
         }.isSuccess
         if (ok) {
+            // 收掉系统输入法，回到数字键盘
+            focusManager.clearFocus()
             if (initial == null) {
                 // 留在本页继续记下一笔：金额和备注清空，分类 / 日期保持刚才的选择
                 Toast.makeText(context, "已记一笔，接着记下一笔", Toast.LENGTH_SHORT).show()
@@ -146,9 +169,17 @@ fun AddScreen(
             .padding(horizontal = 16.dp)
             // 左右滑动切换收支：左滑到收入，右滑回支出
             .horizontalSwipe(
-                onSwipeLeft = { if (type == TYPE_EXPENSE) type = TYPE_INCOME },
-                onSwipeRight = { if (type == TYPE_INCOME) type = TYPE_EXPENSE }
+                onSwipeLeft = {
+                    focusManager.clearFocus()
+                    if (type == TYPE_EXPENSE) type = TYPE_INCOME
+                },
+                onSwipeRight = {
+                    focusManager.clearFocus()
+                    if (type == TYPE_INCOME) type = TYPE_EXPENSE
+                }
             )
+            // 系统输入法弹出时整页让到键盘上方（写备注时用）
+            .imePadding()
     ) {
         Spacer(Modifier.height(6.dp))
 
@@ -156,8 +187,14 @@ fun AddScreen(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            TypeTab("支出", type == TYPE_EXPENSE, Modifier.weight(1f)) { type = TYPE_EXPENSE }
-            TypeTab("收入", type == TYPE_INCOME, Modifier.weight(1f)) { type = TYPE_INCOME }
+            TypeTab("支出", type == TYPE_EXPENSE, Modifier.weight(1f)) {
+                type = TYPE_EXPENSE
+                focusManager.clearFocus()
+            }
+            TypeTab("收入", type == TYPE_INCOME, Modifier.weight(1f)) {
+                type = TYPE_INCOME
+                focusManager.clearFocus()
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -214,7 +251,7 @@ fun AddScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(scrollState)
         ) {
             AnimatedContent(
                 targetState = type,
@@ -242,7 +279,11 @@ fun AddScreen(
                                     cat = cat,
                                     selected = cat.name == category,
                                     modifier = Modifier.weight(1f)
-                                ) { category = cat.name }
+                                ) {
+                                    category = cat.name
+                                    // 选完分类就收掉输入法，数字键盘立刻回来
+                                    focusManager.clearFocus()
+                                }
                             }
                             repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -258,11 +299,16 @@ fun AddScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                PillButton("今天", day == todayString()) { day = todayString() }
+                PillButton("今天", day == todayString()) {
+                    day = todayString()
+                    focusManager.clearFocus()
+                }
                 PillButton("昨天", day == LocalDate.now().minusDays(1).toString()) {
                     day = LocalDate.now().minusDays(1).toString()
+                    focusManager.clearFocus()
                 }
                 PillButton(dayLabel(day), day != todayString() && day != LocalDate.now().minusDays(1).toString()) {
+                    focusManager.clearFocus()
                     showPicker = true
                 }
             }
@@ -270,47 +316,76 @@ fun AddScreen(
             OutlinedTextField(
                 value = note,
                 onValueChange = { if (it.length <= 40) note = it },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { noteFocused = it.isFocused },
                 label = { Text("备注（可不填）") },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
             )
             Spacer(Modifier.height(6.dp))
         }
 
-        // 键盘
+        // 底部操作区：平时是自绘数字键盘；写备注时这块让给系统输入法，
+        // 只留「完成 / 保存」，备注框就贴在输入法键盘上方
         Column(modifier = Modifier.padding(bottom = 6.dp)) {
-            listOf(
-                listOf("1", "2", "3"),
-                listOf("4", "5", "6"),
-                listOf("7", "8", "9"),
-                listOf(".", "0", "⌫")
-            ).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    row.forEach { key ->
-                        KeyButton(key, Modifier.weight(1f)) { pressKey(key) }
+            if (!noteFocused) {
+                listOf(
+                    listOf("1", "2", "3"),
+                    listOf("4", "5", "6"),
+                    listOf("7", "8", "9"),
+                    listOf(".", "0", "⌫")
+                ).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        row.forEach { key ->
+                            KeyButton(key, Modifier.weight(1f)) { pressKey(key) }
+                        }
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable { save() },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (initial == null) "保存" else "保存修改",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                if (noteFocused) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable { focusManager.clearFocus() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "完成",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(if (noteFocused) 2f else 1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable { save() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (initial == null) "保存" else "保存修改",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
