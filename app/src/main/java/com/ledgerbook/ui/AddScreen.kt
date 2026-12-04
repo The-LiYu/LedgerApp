@@ -24,6 +24,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +45,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +63,7 @@ import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.LocalDate
@@ -79,8 +86,17 @@ fun AddScreen(
     var day by remember(initial) { mutableStateOf(initial?.day ?: todayString()) }
     var showPicker by remember { mutableStateOf(false) }
     var customTick by remember { mutableIntStateOf(0) }
-    // 是否正在写备注：此时数字键盘让位给系统输入法，备注框要贴在输入法上方
+    // 是否正在写备注：此时数字键盘让位给系统输入法，备注输入行贴在输入法键盘上方
     var noteFocused by remember { mutableStateOf(false) }
+    // 底部备注输入行的焦点控制器：点顶部入口后主动把焦点给它
+    val noteFieldFocus = remember { FocusRequester() }
+    LaunchedEffect(noteFocused) {
+        if (noteFocused) {
+            // 等输入行完成布局再抢焦点，否则 requestFocus 会落空
+            delay(80)
+            runCatching { noteFieldFocus.requestFocus() }
+        }
+    }
     val focusManager = LocalFocusManager.current
     val store = remember { CategoryStore(context) }
     val presets = if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES
@@ -222,33 +238,30 @@ fun AddScreen(
                             )
                         }
                     }
-                    // 备注入口：平时只占位，点击后聚焦并在输入法键盘上方输入
-                    Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
+                    // 备注入口：平时只是占位文字，点击后在输入法键盘上方弹出输入行
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 14.dp)
+                            .clickable { noteFocused = true }
+                    ) {
                         Text(
                             text = "备注",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(4.dp))
-                        BasicTextField(
-                            value = note,
-                            onValueChange = { if (it.length <= 40) note = it },
-                            modifier = Modifier.onFocusChanged { noteFocused = it.isFocused },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.titleMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurface
-                            ),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
-                        ) {
-                            if (note.isEmpty()) {
-                                Text(
-                                    text = "点一下写备注",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
-                            }
-                        }
+                        Text(
+                            text = note.ifBlank { "点一下写备注" },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = if (note.isBlank()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
                 // 第二行：日期选择上移到顶部卡片内
@@ -278,6 +291,7 @@ fun AddScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
         ) {
             AnimatedContent(
                 targetState = type,
@@ -320,10 +334,78 @@ fun AddScreen(
             Spacer(Modifier.height(6.dp))
         }
 
-        // 底部操作区：平时是自绘数字键盘；写备注时这块让给系统输入法，
-        // 只留「完成 / 保存」，备注框就贴在输入法键盘上方
+        // 底部操作区：平时是自绘数字键盘；写备注时数字键盘让位，
+        // 这里换成一个备注输入行（贴着输入法键盘上方）+ 完成 / 保存
         Column(modifier = Modifier.padding(bottom = 6.dp)) {
-            if (!noteFocused) {
+            if (noteFocused) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        BasicTextField(
+                            value = note,
+                            onValueChange = { if (it.length <= 40) note = it },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(noteFieldFocus),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.titleMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = {
+                                focusManager.clearFocus()
+                                noteFocused = false
+                            }),
+                            decorationBox = { innerTextField ->
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (note.isEmpty()) {
+                                        Text(
+                                            text = "写点什么…",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                                        )
+                                    }
+                                    // 真正绘制输入内容的就是这行，缺了它框里永远是空的
+                                    innerTextField()
+                                }
+                            }
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .clickable {
+                                focusManager.clearFocus()
+                                noteFocused = false
+                            }
+                            .padding(horizontal = 16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "完成",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            } else {
                 listOf(
                     listOf("1", "2", "3"),
                     listOf("4", "5", "6"),
@@ -341,43 +423,21 @@ fun AddScreen(
                 }
                 Spacer(Modifier.height(4.dp))
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+                    .clickable { save() },
+                contentAlignment = Alignment.Center
             ) {
-                if (noteFocused) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .clickable { focusManager.clearFocus() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "完成",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(if (noteFocused) 2f else 1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable { save() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (initial == null) "保存" else "保存修改",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Text(
+                    text = if (initial == null) "保存" else "保存修改",
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
             Spacer(Modifier.height(4.dp))
         }
