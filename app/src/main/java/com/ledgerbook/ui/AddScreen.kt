@@ -144,8 +144,9 @@ fun AddScreen(
             if (initial == null) repo.insert(tx) else repo.update(tx)
         }.isSuccess
         if (ok) {
-            // 收掉系统输入法，回到数字键盘
+            // 收掉系统输入法，退出备注输入态，回到数字键盘
             focusManager.clearFocus()
+            noteFocused = false
             if (initial == null) {
                 // 留在本页继续记下一笔：金额和备注清空，分类 / 日期保持刚才的选择
                 Toast.makeText(context, "已记一笔，接着记下一笔", Toast.LENGTH_SHORT).show()
