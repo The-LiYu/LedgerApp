@@ -156,7 +156,30 @@ sudo cp -a /opt/memos/nginx/nginx.conf /opt/memos/nginx/nginx.conf.bak-$(date +%
 docker exec memos-nginx nginx -t && docker exec memos-nginx nginx -s reload
 ```
 
-仓库里对应的两份产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（要插进 memos nginx 443 server 块的片段）。
+仓库里对应的产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（要插进 memos nginx 443 server 块的片段）、`server/deploy/backup.sh` + `server/deploy/ledger-backup.cron`（每日备份与定时条目）。
+### 每日备份
+
+`/opt/ledger/bin/backup.sh` 每天 03:30（`/etc/cron.d/ledger-backup`，以 `ledger` 身份跑）给 SQLite 做一致性快照：
+
+1. `sqlite3 .backup` 拿在线快照（读写并发时也一致，不锁库）；
+2. `PRAGMA integrity_check` 校验，不通过就丢弃并返回非零；
+3. 通过后 gzip 成 `/opt/ledger/backup/ledger-<时间戳>.db.gz`（640）；
+4. 只保留最近 14 天，日志追加到 `/opt/ledger/backup/backup.log`。
+
+```bash
+# 手动备份一次
+/opt/ledger/bin/backup.sh
+
+# 看日志 / 列表
+tail -5 /opt/ledger/backup/backup.log
+ls -lh /opt/ledger/backup
+
+# 还原（先停服务，覆盖回去，再起）
+sudo systemctl stop ledger-api
+gunzip -c /opt/ledger/backup/ledger-20261212-154825.db.gz | sudo tee /opt/ledger/data/ledger.db >/dev/null
+sudo chown ledger:ledger /opt/ledger/data/ledger.db
+sudo systemctl start ledger-api
+```
 ## 更新日志
 
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。

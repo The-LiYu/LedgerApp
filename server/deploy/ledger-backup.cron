@@ -1,0 +1,2 @@
+# 记账本 SQLite 每日备份（03:30，以 ledger 身份运行）
+30 3 * * * ledger /opt/ledger/bin/backup.sh >> /opt/ledger/backup/backup.log 2>&1
