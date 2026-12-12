@@ -125,6 +125,38 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 - 自建服务器要配套 2.1：把 `server/app/main.py` 更新上去并 `sudo systemctl restart ledger-api`，否则设置同步会提示「服务器还不支持分类/预算同步」（账目同步不受影响）。内置那台已经升到 1.1.0。
 - 换服务器/加域名：内置模式改 `API_BASE` 并相应更新 `network_security_config.xml` 与证书文件；临时换可以用「自建服务器」模式，不用重打包。
 
+## Azure 备用后端
+
+除腾讯云那台内置服务器外，另有一台 Azure VM 跑同一份 `server/app/main.py`，用作自建服务器模式的备用/迁移目标。
+
+| 项 | 值 |
+| --- | --- |
+| 主机 | `<host>`（Ubuntu 24.04，1 vCPU / 1 GB），公网 <host>，SSH 别名 `az` |
+| 对外地址 | `https://<your-domain>/ledger/api/v1` |
+| token | 服务器 `/opt/ledger/token`（客户端填「自建服务器」时用） |
+| 进程 | systemd `ledger-api`，uvicorn 监听 `172.18.0.1:3011` |
+| 数据 | `/opt/ledger/data/ledger.db`（SQLite） |
+| 代码 | `/opt/ledger/app/main.py`，虚拟环境 `/opt/ledger/.venv` |
+
+端口只有 22 / 443 对公网开放，443 由 memos 那套 nginx 容器占着（证书签的是 `<your-domain>`），所以账本 API 挂在同域名的 `/ledger/` 路径下反代，没有另开端口、也不需要新证书。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。
+
+```bash
+# 排查
+systemctl status ledger-api
+sudo journalctl -u ledger-api -n 50 --no-pager
+curl -s https://<your-domain>/ledger/api/v1/health
+
+# 更新代码
+scp server/app/main.py <host>:/opt/ledger/app/main.py
+ssh <host> 'sudo systemctl restart ledger-api'
+
+# 改反代（先在宿主机改配置，再校验、再 reload）
+sudo cp -a /opt/memos/nginx/nginx.conf /opt/memos/nginx/nginx.conf.bak-$(date +%s)
+# …编辑 /opt/memos/nginx/nginx.conf…
+docker exec memos-nginx nginx -t && docker exec memos-nginx nginx -s reload
+```
+
+仓库里对应的两份产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（要插进 memos nginx 443 server 块的片段）。
 ## 更新日志
 
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。
