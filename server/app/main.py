@@ -1,24 +1,45 @@
 """记账本 API（FastAPI + SQLite）
 
 设计要点：
-- 单用户私用，静态 Bearer Token 鉴权，不做注册/多用户。
+- 单用户私用，Bearer Token 鉴权；token 可多枚管理（每台设备一枚），文件 token 保留为引导用。
 - 客户端离线记一笔时本地生成 uuid，联网后按 uuid 幂等上送；服务端按 updated_at 做 last-write-wins。
 - 删除是软删除（deleted=1），保证多端同步时能拿到「已删除」这一事实。
+- /admin 是给管理员用的网页控制台：账号密码登录（cookie 会话），管 token、看数据、下载/删除备份。
 """
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import os
+import re
+import secrets
 import sqlite3
+import subprocess
 import time
 import uuid as uuidlib
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 DB_PATH = os.environ.get("LEDGER_DB", "/opt/ledger/data/ledger.db")
 TOKEN_FILE = os.environ.get("LEDGER_TOKEN_FILE", "/opt/ledger/token")
+BACKUP_DIR = Path(os.environ.get("LEDGER_BACKUP_DIR", "/opt/ledger/backup"))
+BACKUP_SCRIPT = os.environ.get("LEDGER_BACKUP_SCRIPT", "/opt/ledger/bin/backup.sh")
+ADMIN_KEY_FILE = Path(os.environ.get("LEDGER_ADMIN_KEY", "/opt/ledger/admin.key"))
+INITIAL_PW_FILE = Path(os.environ.get("LEDGER_INITIAL_PW", "/opt/ledger/admin-initial-password"))
+ADMIN_HTML = Path(__file__).resolve().parent / "admin" / "index.html"
+
+VERSION = "1.2.0"
+COOKIE_NAME = "ledger_admin"
+SESSION_HOURS = 12
+PBKDF2_ITERS = 200_000
+BACKUP_RE = re.compile(r"^ledger-\d{8}-\d{6}\.db\.gz$")
+LOGIN_FAILS: dict[str, list[float]] = {}
 
 
 def read_token() -> str:
@@ -51,18 +72,126 @@ def init_db() -> None:
                 value      TEXT NOT NULL,
                 updated_at INTEGER NOT NULL
             );
+
+            -- 管理员账号（目前只有 admin 一个）
+            CREATE TABLE IF NOT EXISTS admin (
+                username   TEXT PRIMARY KEY,
+                pass_hash  TEXT NOT NULL,
+                salt       TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+
+            -- 设备 token，可多枚，可单独停用
+            CREATE TABLE IF NOT EXISTS api_token (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                name         TEXT NOT NULL,
+                token        TEXT NOT NULL UNIQUE,
+                enabled      INTEGER NOT NULL DEFAULT 1,
+                created_at   INTEGER NOT NULL,
+                last_used_at INTEGER NOT NULL DEFAULT 0
+            );
             """
         )
         conn.commit()
 
 
+def hash_password(password: str, salt_hex: str) -> str:
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), PBKDF2_ITERS)
+    return dk.hex()
+
+
+def verify_password(password: str, salt_hex: str, expected: str) -> bool:
+    return hmac.compare_digest(hash_password(password, salt_hex), expected)
+
+
+def ensure_admin() -> None:
+    """首次启动建 admin 账号，随机初始密码写到一个只有本机能读的文件里。"""
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute("SELECT COUNT(*) FROM admin").fetchone()
+        if row and row[0] > 0:
+            return
+        password = secrets.token_urlsafe(12)
+        salt = secrets.token_hex(16)
+        conn.execute(
+            "INSERT INTO admin (username, pass_hash, salt, updated_at) VALUES (?, ?, ?, ?)",
+            ("admin", hash_password(password, salt), salt, int(time.time())),
+        )
+        conn.commit()
+    INITIAL_PW_FILE.parent.mkdir(parents=True, exist_ok=True)
+    INITIAL_PW_FILE.write_text(
+        f"用户名: admin\n密码: {password}\n（登录 /admin 后请立即修改，改完这个文件会被删掉）\n",
+        encoding="utf-8",
+    )
+    os.chmod(INITIAL_PW_FILE, 0o600)
+    print(f"[ledger] 已创建管理员账号 admin，初始密码见 {INITIAL_PW_FILE}", flush=True)
+
+
+def admin_key() -> bytes:
+    if ADMIN_KEY_FILE.exists():
+        return bytes.fromhex(ADMIN_KEY_FILE.read_text(encoding="utf-8").strip())
+    ADMIN_KEY_FILE.parent.mkdir(parents=True, exist_ok=True)
+    key = secrets.token_bytes(32)
+    ADMIN_KEY_FILE.write_text(key.hex(), encoding="utf-8")
+    os.chmod(ADMIN_KEY_FILE, 0o600)
+    return key
+
+
+def sign(raw: str) -> str:
+    return hmac.new(admin_key(), raw.encode(), hashlib.sha256).hexdigest()
+
+
+def make_session(username: str) -> str:
+    raw = f"{username}|{int(time.time()) + SESSION_HOURS * 3600}"
+    b64 = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
+    return f"{b64}.{sign(raw)}"
+
+
+def parse_session(value: Optional[str]) -> Optional[str]:
+    if not value or "." not in value:
+        return None
+    b64, sig = value.rsplit(".", 1)
+    try:
+        raw = base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4)).decode()
+    except Exception:
+        return None
+    if not hmac.compare_digest(sig, sign(raw)):
+        return None
+    username, _, exp = raw.partition("|")
+    if not exp.isdigit() or int(exp) < time.time():
+        return None
+    return username or None
+
+
+def require_admin(request: Request) -> str:
+    username = parse_session(request.cookies.get(COOKIE_NAME))
+    if not username:
+        raise HTTPException(status_code=401, detail="请先登录")
+    with sqlite3.connect(DB_PATH) as conn:
+        exists = conn.execute("SELECT 1 FROM admin WHERE username=?", (username,)).fetchone()
+    if not exists:
+        raise HTTPException(status_code=401, detail="账号不存在")
+    return username
+
+
+def guard_origin(request: Request) -> None:
+    """带 cookie 的写操作只接受同源请求，挡掉跨站表单。"""
+    origin = request.headers.get("origin") or request.headers.get("referer") or ""
+    if not origin:
+        return
+    host = request.headers.get("host", "")
+    if host and host not in origin:
+        raise HTTPException(status_code=403, detail="跨站请求已拒绝")
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    ensure_admin()
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     yield
 
 
-app = FastAPI(title="记账本 API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="记账本 API", version=VERSION, lifespan=lifespan)
 
 
 def get_db() -> sqlite3.Connection:
@@ -76,11 +205,27 @@ def get_db() -> sqlite3.Connection:
 
 
 def auth(authorization: Optional[str] = Header(default=None)) -> None:
-    token = read_token()
+    """接受文件里的引导 token，或 api_token 表里任一启用的 token。"""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="missing bearer token")
-    if authorization[7:].strip() != token:
-        raise HTTPException(status_code=403, detail="bad token")
+    token = authorization[7:].strip()
+    try:
+        bootstrap = read_token()
+    except OSError:
+        bootstrap = ""
+    if bootstrap and hmac.compare_digest(token, bootstrap):
+        return
+    now = int(time.time() * 1000)
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT id, last_used_at FROM api_token WHERE token=? AND enabled=1", (token,)
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=403, detail="bad token")
+        # 一分钟内重复用不反复写库
+        if now - int(row[1]) > 60_000:
+            conn.execute("UPDATE api_token SET last_used_at=? WHERE id=?", (now, row[0]))
+            conn.commit()
 
 
 class TxIn(BaseModel):
@@ -114,7 +259,7 @@ def row_to_dict(r: sqlite3.Row) -> dict[str, Any]:
 def health() -> dict[str, Any]:
     with sqlite3.connect(DB_PATH) as conn:
         n = conn.execute("SELECT COUNT(*) FROM tx WHERE deleted=0").fetchone()[0]
-    return {"ok": True, "version": "1.1.0", "records": n, "ts": int(time.time() * 1000)}
+    return {"ok": True, "version": VERSION, "records": n, "ts": int(time.time() * 1000)}
 
 
 @app.get("/api/v1/sync", response_model=list[TxOut], dependencies=[Depends(auth)])
@@ -255,3 +400,275 @@ def put_settings(payload: SettingsIn, db: sqlite3.Connection = Depends(get_db)) 
     )
     db.commit()
     return {"settings": payload.settings, "updated_at": payload.updated_at, "saved": True}
+
+
+# ---------------------------------------------------------------- 管理控制台
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class PasswordIn(BaseModel):
+    old: str = Field(min_length=1, max_length=128)
+    new: str = Field(min_length=8, max_length=128)
+
+
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+
+
+class EnabledIn(BaseModel):
+    enabled: bool
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for", "")
+    return (fwd.split(",")[0].strip() if fwd else "") or (request.client.host if request.client else "?")
+
+
+def _check_login_rate(ip: str) -> None:
+    now = time.time()
+    hits = [t for t in LOGIN_FAILS.get(ip, []) if now - t < 300]
+    LOGIN_FAILS[ip] = hits
+    if len(hits) >= 5:
+        raise HTTPException(status_code=429, detail="密码错误次数过多，请 5 分钟后再试")
+
+
+@app.get("/admin")
+@app.get("/admin/")
+def admin_page() -> FileResponse:
+    if not ADMIN_HTML.exists():
+        raise HTTPException(status_code=500, detail="管理界面文件缺失")
+    return FileResponse(ADMIN_HTML, media_type="text/html; charset=utf-8")
+
+
+@app.get("/admin/api/me")
+def admin_me(request: Request) -> dict[str, Any]:
+    return {"username": require_admin(request)}
+
+
+@app.post("/admin/api/login")
+def admin_login(payload: LoginIn, request: Request, response: Response) -> dict[str, Any]:
+    guard_origin(request)
+    ip = _client_ip(request)
+    _check_login_rate(ip)
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT pass_hash, salt FROM admin WHERE username=?", (payload.username,)
+        ).fetchone()
+    if row is None or not verify_password(payload.password, row[1], row[0]):
+        LOGIN_FAILS.setdefault(ip, []).append(time.time())
+        raise HTTPException(status_code=401, detail="用户名或密码不对")
+    LOGIN_FAILS.pop(ip, None)
+    secure = request.headers.get("x-forwarded-proto", "").lower() == "https"
+    response.set_cookie(
+        COOKIE_NAME,
+        make_session(payload.username),
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
+    if INITIAL_PW_FILE.exists():
+        return {"username": payload.username, "initialPasswordPending": True}
+    return {"username": payload.username, "initialPasswordPending": False}
+
+
+@app.post("/admin/api/logout")
+def admin_logout(request: Request, response: Response) -> dict[str, Any]:
+    require_admin(request)
+    response.delete_cookie(COOKIE_NAME, path="/")
+    return {"ok": True}
+
+
+@app.post("/admin/api/password")
+def admin_password(payload: PasswordIn, request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    username = require_admin(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        row = conn.execute(
+            "SELECT pass_hash, salt FROM admin WHERE username=?", (username,)
+        ).fetchone()
+        if row is None or not verify_password(payload.old, row[1], row[0]):
+            raise HTTPException(status_code=403, detail="原密码不对")
+        salt = secrets.token_hex(16)
+        conn.execute(
+            "UPDATE admin SET pass_hash=?, salt=?, updated_at=? WHERE username=?",
+            (hash_password(payload.new, salt), salt, int(time.time()), username),
+        )
+        conn.commit()
+    if INITIAL_PW_FILE.exists():
+        INITIAL_PW_FILE.unlink(missing_ok=True)
+    return {"ok": True}
+
+
+@app.get("/admin/api/overview")
+def admin_overview(request: Request) -> dict[str, Any]:
+    require_admin(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        live = conn.execute("SELECT COUNT(*) FROM tx WHERE deleted=0").fetchone()[0]
+        tomb = conn.execute("SELECT COUNT(*) FROM tx WHERE deleted=1").fetchone()[0]
+        last = conn.execute("SELECT MAX(updated_at) FROM tx").fetchone()[0] or 0
+        settings_ts = conn.execute(
+            "SELECT updated_at FROM meta WHERE key='settings'"
+        ).fetchone()
+        enabled_tokens = conn.execute(
+            "SELECT COUNT(*) FROM api_token WHERE enabled=1"
+        ).fetchone()[0]
+    backups = sorted(
+        [p for p in BACKUP_DIR.glob("ledger-*.db.gz") if BACKUP_RE.match(p.name)],
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    latest = backups[0] if backups else None
+    return {
+        "version": VERSION,
+        "records": live,
+        "deleted": tomb,
+        "lastUpdatedAt": last,
+        "settingsUpdatedAt": settings_ts[0] if settings_ts else 0,
+        "dbBytes": os.path.getsize(DB_PATH) if os.path.exists(DB_PATH) else 0,
+        "tokenCount": enabled_tokens,
+        "backupCount": len(backups),
+        "latestBackup": latest.name if latest else None,
+        "latestBackupAt": int(latest.stat().st_mtime * 1000) if latest else 0,
+        "initialPasswordPending": INITIAL_PW_FILE.exists(),
+    }
+
+
+@app.get("/admin/api/tokens")
+def admin_tokens(request: Request) -> dict[str, Any]:
+    require_admin(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            "SELECT id, name, token, enabled, created_at, last_used_at FROM api_token ORDER BY id DESC"
+        ).fetchall()
+    items = [
+        {
+            "id": r[0],
+            "name": r[1],
+            "token": r[2],
+            "prefix": r[2][:8],
+            "enabled": bool(r[3]),
+            "createdAt": r[4],
+            "lastUsedAt": r[5],
+        }
+        for r in rows
+    ]
+    try:
+        bootstrap = read_token()
+    except OSError:
+        bootstrap = ""
+    return {
+        "items": items,
+        "bootstrap": {"prefix": bootstrap[:8], "enabled": bool(bootstrap)},
+    }
+
+
+@app.post("/admin/api/tokens")
+def admin_token_create(payload: TokenIn, request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    require_admin(request)
+    token = secrets.token_hex(32)
+    now = int(time.time() * 1000)
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            "INSERT INTO api_token (name, token, enabled, created_at, last_used_at) VALUES (?, ?, 1, ?, 0)",
+            (payload.name.strip(), token, now),
+        )
+        conn.commit()
+        new_id = cur.lastrowid
+    return {"id": new_id, "name": payload.name.strip(), "token": token}
+
+
+@app.post("/admin/api/tokens/{token_id}/enabled")
+def admin_token_toggle(token_id: int, payload: EnabledIn, request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    require_admin(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            "UPDATE api_token SET enabled=? WHERE id=?", (1 if payload.enabled else 0, token_id)
+        )
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="token 不存在")
+    return {"ok": True, "enabled": payload.enabled}
+
+
+@app.delete("/admin/api/tokens/{token_id}")
+def admin_token_delete(token_id: int, request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    require_admin(request)
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute("DELETE FROM api_token WHERE id=?", (token_id,))
+        conn.commit()
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="token 不存在")
+    return {"ok": True}
+
+
+def _backup_files() -> list[Path]:
+    if not BACKUP_DIR.exists():
+        return []
+    files = [p for p in BACKUP_DIR.glob("ledger-*.db.gz") if BACKUP_RE.match(p.name)]
+    return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
+@app.get("/admin/api/backups")
+def admin_backups(request: Request) -> dict[str, Any]:
+    require_admin(request)
+    items = []
+    for p in _backup_files():
+        st = p.stat()
+        items.append({"name": p.name, "bytes": st.st_size, "createdAt": int(st.st_mtime * 1000)})
+    return {"items": items, "dir": str(BACKUP_DIR)}
+
+
+@app.post("/admin/api/backups")
+def admin_backup_now(request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    require_admin(request)
+    if not os.path.exists(BACKUP_SCRIPT):
+        raise HTTPException(status_code=500, detail="备份脚本不存在")
+    before = {p.name for p in _backup_files()}
+    started = time.time()
+    proc = subprocess.run(
+        ["bash", BACKUP_SCRIPT], capture_output=True, text=True, timeout=120
+    )
+    output = (proc.stdout or "") + (proc.stderr or "")
+    created = [p.name for p in _backup_files() if p.name not in before]
+    if proc.returncode != 0:
+        raise HTTPException(status_code=500, detail=f"备份失败：{output.strip()[-300:]}")
+    return {
+        "ok": True,
+        "created": created[0] if created else None,
+        "output": output.strip(),
+        "seconds": round(time.time() - started, 2),
+    }
+
+
+def _safe_backup(name: str) -> Path:
+    if not BACKUP_RE.match(name):
+        raise HTTPException(status_code=400, detail="文件名不合法")
+    path = BACKUP_DIR / name
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="备份不存在")
+    return path
+
+
+@app.get("/admin/api/backups/{name}")
+def admin_backup_download(name: str, request: Request) -> FileResponse:
+    require_admin(request)
+    path = _safe_backup(name)
+    return FileResponse(path, media_type="application/gzip", filename=name)
+
+
+@app.delete("/admin/api/backups/{name}")
+def admin_backup_delete(name: str, request: Request) -> dict[str, Any]:
+    guard_origin(request)
+    require_admin(request)
+    path = _safe_backup(name)
+    path.unlink()
+    return {"ok": True}

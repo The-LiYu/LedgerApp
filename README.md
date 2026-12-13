@@ -134,7 +134,7 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 | 主机 | `<host>`（Ubuntu 24.04，1 vCPU / 1 GB），公网 <host>，SSH 别名 `az` |
 | 对外地址 | `https://<your-domain>/ledger/api/v1` |
 | token | 服务器 `/opt/ledger/token`（客户端填「自建服务器」时用） |
-| 进程 | systemd `ledger-api`，uvicorn 监听 `172.18.0.1:3011` |
+| 进程 | systemd `ledger-api`，uvicorn 监听 `172.18.0.1:3011`（服务端 1.2.0，自带 `/admin` 管理台） |
 | 数据 | `/opt/ledger/data/ledger.db`（SQLite） |
 | 代码 | `/opt/ledger/app/main.py`，虚拟环境 `/opt/ledger/.venv` |
 
@@ -180,6 +180,36 @@ gunzip -c /opt/ledger/backup/ledger-20261212-154825.db.gz | sudo tee /opt/ledger
 sudo chown ledger:ledger /opt/ledger/data/ledger.db
 sudo systemctl start ledger-api
 ```
+## 管理台（/admin）
+
+给同步后端配的网页控制台，服务端 1.2.0 起自带，不需要额外进程。
+
+- 地址：`https://<your-domain>/ledger/admin`
+- 账号：`admin`，初始密码在服务器 `/opt/ledger/admin-initial-password`（600 权限）。登录后到页面底部「修改密码」改成自己的，改完这个文件会自动删掉，页面顶部提醒同时消失。
+- 会话：HMAC-SHA256 签名的 cookie（12 小时过期，HttpOnly + SameSite=Lax），带 cookie 的写操作还会校验同源；登录失败 5 次锁 5 分钟（按 IP）。
+- 密码存储：PBKDF2-HMAC-SHA256，20 万轮，随机 salt，不存明文。
+
+能做的事：
+
+1. **看数据**：账目笔数、已删除笔数、库文件大小、最近改动时间、设置更新时间、备份份数。
+2. **管 token**：每台设备一枚，命名、启用/停用、删除，并显示最后使用时间；删掉或停用后该设备下一次同步立刻 403。`/opt/ledger/token` 里那枚「引导 token」在页面上只读展示（前缀 ***REMOVED***…），保留给 App 初次配置，避免一改就把手机踢下线。
+3. **管备份**：列表、立即备份、下载、删除。每天 03:30 的自动备份照旧，保留 14 天。**不提供一键还原**，要还原走命令行（见上一节）。
+
+接口（全部要 cookie 会话，除登录）：
+
+| 方法 | 路径 | 作用 |
+| --- | --- | --- |
+| POST | `/admin/api/login` | 登录，下发 cookie |
+| POST | `/admin/api/logout` | 退出 |
+| POST | `/admin/api/password` | 改密码（校验原密码） |
+| GET | `/admin/api/overview` | 概览数据 |
+| GET/POST | `/admin/api/tokens` | 列表 / 新建（返回明文 token，只此一次） |
+| POST | `/admin/api/tokens/{id}/enabled` | 启用或停用 |
+| DELETE | `/admin/api/tokens/{id}` | 删除 |
+| GET/POST | `/admin/api/backups` | 列表 / 立即备份 |
+| GET/DELETE | `/admin/api/backups/{name}` | 下载 / 删除（文件名白名单校验，禁止路径穿越） |
+
+页面是单文件 `server/app/admin/index.html`，原生 JS，没有构建步骤，改完直接覆盖 `/opt/ledger/app/admin/index.html` 刷新即可。部署位置和进程相关命令见上一节。
 ## 更新日志
 
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。

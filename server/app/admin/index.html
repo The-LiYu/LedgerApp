@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记账本 · 管理台</title>
+<style>
+  :root {
+    --bg: #0f1216;
+    --card: #171c22;
+    --card-2: #1e242c;
+    --line: #262e38;
+    --text: #e8edf3;
+    --muted: #8b98a8;
+    --accent: #4f9cf9;
+    --good: #3ecf8e;
+    --bad: #f26d6d;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 18px 64px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
+  h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
+  .muted { color: var(--muted); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .spread { justify-content: space-between; }
+  .grow { flex: 1; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 18px 16px; margin-top: 16px;
+  }
+  header.top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 16px; border-bottom: 1px solid var(--line);
+  }
+  .badge {
+    font-size: 12px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted);
+  }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .stat .k { color: var(--muted); font-size: 12px; }
+  .stat .v { font-size: 20px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tr:last-child td { border-bottom: none; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  input {
+    background: var(--card-2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 9px; padding: 9px 11px; font-size: 14px; outline: none; width: 100%;
+  }
+  input:focus { border-color: var(--accent); }
+  button {
+    background: var(--card-2); color: var(--text); border: 1px solid var(--line);
+    border-radius: 9px; padding: 8px 14px; font-size: 13px; cursor: pointer;
+    transition: .15s ease; white-space: nowrap;
+  }
+  button:hover { border-color: #3a4656; background: #232b34; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #07131f; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.08); }
+  button.danger { color: var(--bad); }
+  button.danger:hover { border-color: var(--bad); }
+  button.ghost { background: transparent; }
+  button:disabled { opacity: .5; cursor: default; }
+  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .tag.on { color: var(--good); border-color: rgba(62,207,142,.4); }
+  .tag.off { color: var(--muted); }
+  .login-wrap { min-height: 88vh; display: flex; align-items: center; justify-content: center; }
+  .login { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 26px 22px; }
+  .login h1 { font-size: 18px; margin-bottom: 4px; }
+  .login .field { margin-top: 14px; }
+  .login .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .err { color: var(--bad); font-size: 13px; min-height: 20px; margin-top: 10px; }
+  #toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(16px);
+    background: #232b34; border: 1px solid var(--line); color: var(--text);
+    padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0;
+    transition: .2s ease; pointer-events: none; max-width: 86vw;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #toast.bad { border-color: rgba(242,109,109,.5); color: #ffb3b3; }
+  .newtoken {
+    margin-top: 12px; padding: 12px; border-radius: 10px;
+    background: rgba(79,156,249,.08); border: 1px solid rgba(79,156,249,.35);
+  }
+  .newtoken .val { word-break: break-all; margin: 8px 0; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .field-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .field-row > input { flex: 1 1 220px; }
+  .field-row > button { flex: 0 0 auto; }
+  .foot { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
+  .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
+  .warn {
+    margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+    background: rgba(242,109,109,.08); border: 1px solid rgba(242,109,109,.35); color: #ffc0c0;
+  }
+  @media (max-width: 720px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .wrap { padding: 16px 12px 48px; }
+    th:nth-child(3), td:nth-child(3) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section id="loginView" class="login-wrap" hidden>
+    <form class="login" id="loginForm" autocomplete="on">
+      <h1>记账本 · 管理台</h1>
+      <div class="hint">同步后端 administration</div>
+      <div class="field">
+        <label for="u">用户名</label>
+        <input id="u" name="username" value="admin" autocomplete="username">
+      </div>
+      <div class="field">
+        <label for="p">密码</label>
+        <input id="p" name="password" type="password" autocomplete="current-password" placeholder="初始密码见服务器 /opt/ledger/admin-initial-password">
+      </div>
+      <div class="err" id="loginErr"></div>
+      <button class="primary" style="width:100%;margin-top:6px" type="submit" id="loginBtn">登录</button>
+    </form>
+  </section>
+
+  <main id="panelView" hidden>
+    <header class="top">
+      <div class="row">
+        <h1>记账本 · 管理台</h1>
+        <span class="badge mono" id="verBadge">—</span>
+      </div>
+      <div class="row">
+        <span class="muted" id="whoami"></span>
+        <button class="ghost" id="logoutBtn">退出</button>
+      </div>
+    </header>
+
+    <div id="pwdWarn" class="warn" hidden>
+      你还在用初始密码。初始密码文件在服务器上明文存在，建议现在改掉。
+    </div>
+
+    <div class="grid" id="overview"></div>
+
+    <section class="card">
+      <div class="row spread" style="margin-bottom:12px">
+        <h2 style="margin:0">访问 Token</h2>
+        <span class="hint">每台设备一枚，可单独停用；删除后该设备立即 403</span>
+      </div>
+      <div class="field-row" style="margin-bottom:12px">
+        <input id="tokenName" placeholder="给这枚 token 起个名字，如「小米手机」" maxlength="32">
+        <button class="primary" id="createTokenBtn">生成 token</button>
+      </div>
+      <div id="newTokenBox"></div>
+      <div id="tokenTable"></div>
+    </section>
+
+    <section class="card">
+      <div class="row spread" style="margin-bottom:12px">
+        <h2 style="margin:0">备份</h2>
+        <div class="row">
+          <span class="hint" id="backupDir"></span>
+          <button class="primary" id="backupNowBtn">立即备份</button>
+        </div>
+      </div>
+      <div id="backupTable"></div>
+      <div class="hint" style="margin-top:10px">每天 03:30 自动备份一次，保留 14 天；这里只做查看/下载/删除，不提供还原。</div>
+    </section>
+
+    <section class="card">
+      <h2>修改密码</h2>
+      <form class="stack" id="pwdForm" style="max-width:380px">
+        <input id="oldPwd" type="password" placeholder="原密码" autocomplete="current-password">
+        <input id="newPwd" type="password" placeholder="新密码（至少 8 位）" autocomplete="new-password">
+        <input id="newPwd2" type="password" placeholder="再输一次新密码" autocomplete="new-password">
+        <div><button class="primary" type="submit" id="pwdBtn">保存新密码</button></div>
+      </form>
+    </section>
+
+    <div class="foot">数据目录 /opt/ledger · 接口 /api/v1 · 本页 /admin</div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+(function () {
+  var API = (location.pathname.charAt(location.pathname.length - 1) === '/'
+    ? location.pathname : location.pathname + '/') + 'api/';
+
+  var state = { overview: null, tokens: null, backups: null };
+  var $ = function (id) { return document.getElementById(id); };
+
+  function toast(msg, bad) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.className = bad ? 'show bad' : 'show';
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(function () { el.className = ''; }, 2600);
+  }
+
+  function api(path, options) {
+    options = options || {};
+    options.headers = options.headers || {};
+    if (options.body && typeof options.body !== 'string') {
+      options.body = JSON.stringify(options.body);
+      options.headers['Content-Type'] = 'application/json';
+    }
+    options.credentials = 'same-origin';
+    return fetch(API + path, options).then(function (res) {
+      if (res.status === 401) {
+        showLogin();
+        throw new Error('未登录或登录已过期');
+      }
+      var ct = res.headers.get('content-type') || '';
+      var body = ct.indexOf('json') >= 0 ? res.json() : res.text();
+      return body.then(function (data) {
+        if (!res.ok) {
+          var d = data && data.detail;
+          throw new Error(typeof d === 'string' ? d : ('HTTP ' + res.status));
+        }
+        return data;
+      });
+    });
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return '—';
+    var d = new Date(ms);
+    if (isNaN(d.getTime())) return '—';
+    var p = function (n) { return n < 10 ? '0' + n : '' + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+      ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function fmtSize(bytes) {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function showLogin() {
+    $('panelView').hidden = true;
+    $('loginView').hidden = false;
+    $('p').value = '';
+    setTimeout(function () { $('p').focus(); }, 30);
+  }
+
+  function showPanel() {
+    $('loginView').hidden = true;
+    $('panelView').hidden = false;
+  }
+
+  function renderOverview(o) {
+    var box = $('overview');
+    box.textContent = '';
+    var cards = [
+      ['账目', o.records + ' 笔'],
+      ['已删除', o.deleted + ' 笔'],
+      ['数据库', fmtSize(o.dbBytes)],
+      ['最近改动', fmtTime(o.lastUpdatedAt)],
+      ['设置更新', fmtTime(o.settingsUpdatedAt)],
+      ['启用 token', o.tokenCount + ' 枚'],
+      ['备份', o.backupCount + ' 份'],
+      ['最新备份', o.latestBackup ? fmtTime(o.latestBackupAt) : '—']
+    ];
+    cards.forEach(function (c) {
+      var d = el('div', 'stat');
+      d.appendChild(el('div', 'k', c[0]));
+      d.appendChild(el('div', 'v', c[1]));
+      box.appendChild(d);
+    });
+    $('verBadge').textContent = 'v' + o.version;
+    $('pwdWarn').hidden = !o.initialPasswordPending;
+  }
+
+  function renderTokens(data) {
+    var box = $('tokenTable');
+    box.textContent = '';
+    var table = el('table');
+    var thead = el('thead');
+    var tr = el('tr');
+    ['名称', 'Token', '状态', '最后使用', '创建', ''].forEach(function (h) { tr.appendChild(el('th', null, h)); });
+    thead.appendChild(tr);
+    table.appendChild(thead);
+    var tbody = el('tbody');
+
+    if (data.bootstrap && data.bootstrap.prefix) {
+      var b = el('tr');
+      b.appendChild(el('td', null, '内置文件 token'));
+      var td = el('td');
+      td.appendChild(el('code', 'mono', data.bootstrap.prefix + '…'));
+      b.appendChild(td);
+      var st = el('td');
+      st.appendChild(el('span', 'tag on', '启用'));
+      b.appendChild(st);
+      b.appendChild(el('td', null, '—'));
+      b.appendChild(el('td', null, '引导用'));
+      b.appendChild(el('td', null, '/opt/ledger/token'));
+      tbody.appendChild(b);
+    }
+
+    if (!data.items.length) {
+      var empty = el('div', 'empty', '还没有设备 token，用上面的输入框生成一枚。');
+      box.appendChild(empty);
+    }
+
+    data.items.forEach(function (t) {
+      var r = el('tr');
+      r.appendChild(el('td', null, t.name));
+      var c = el('td');
+      c.appendChild(el('code', 'mono', t.prefix + '…'));
+      r.appendChild(c);
+      var s = el('td');
+      s.appendChild(el('span', t.enabled ? 'tag on' : 'tag off', t.enabled ? '启用' : '停用'));
+      r.appendChild(s);
+      r.appendChild(el('td', null, t.lastUsedAt ? fmtTime(t.lastUsedAt) : '从未'));
+      r.appendChild(el('td', null, fmtTime(t.createdAt)));
+
+      var ops = el('td');
+      ops.style.whiteSpace = 'nowrap';
+      var toggle = el('button', 'ghost', t.enabled ? '停用' : '启用');
+      toggle.onclick = function () {
+        toggle.disabled = true;
+        api('tokens/' + t.id + '/enabled', { method: 'POST', body: { enabled: !t.enabled } })
+          .then(function () { return loadTokens(); })
+          .then(function () { toast(t.enabled ? '已停用' : '已启用'); })
+          .catch(function (e) { toast(e.message, true); toggle.disabled = false; });
+      };
+      var del = el('button', 'ghost danger', '删除');
+      del.onclick = function () {
+        if (!confirm('删除后这台设备会立即无法同步，确定？')) return;
+        del.disabled = true;
+        api('tokens/' + t.id, { method: 'DELETE' })
+          .then(function () { return loadTokens(); })
+          .then(function () { toast('已删除'); })
+          .catch(function (e) { toast(e.message, true); del.disabled = false; });
+      };
+      ops.appendChild(toggle);
+      ops.appendChild(del);
+      r.appendChild(ops);
+      tbody.appendChild(r);
+    });
+
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function renderBackups(data) {
+    var box = $('backupTable');
+    box.textContent = '';
+    $('backupDir').textContent = data.dir;
+    if (!data.items.length) {
+      box.appendChild(el('div', 'empty', '还没有备份文件。'));
+      return;
+    }
+    var table = el('table');
+    var thead = el('thead');
+    var tr = el('tr');
+    ['文件', '大小', '时间', ''].forEach(function (h) { tr.appendChild(el('th', null, h)); });
+    thead.appendChild(tr);
+    table.appendChild(thead);
+    var tbody = el('tbody');
+
+    data.items.forEach(function (b) {
+      var r = el('tr');
+      r.appendChild(el('td', null, b.name));
+      r.appendChild(el('td', null, fmtSize(b.bytes)));
+      r.appendChild(el('td', null, fmtTime(b.createdAt)));
+      var ops = el('td');
+      ops.style.whiteSpace = 'nowrap';
+      var dl = el('button', 'ghost', '下载');
+      dl.onclick = function () {
+        var url = API + 'backups/' + encodeURIComponent(b.name);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = b.name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      };
+      var del = el('button', 'ghost danger', '删除');
+      del.onclick = function () {
+        if (!confirm('删除这份备份？不可恢复。')) return;
+        del.disabled = true;
+        api('backups/' + encodeURIComponent(b.name), { method: 'DELETE' })
+          .then(function () { return Promise.all([loadBackups(), loadOverview()]); })
+          .then(function () { toast('已删除'); })
+          .catch(function (e) { toast(e.message, true); del.disabled = false; });
+      };
+      ops.appendChild(dl);
+      ops.appendChild(del);
+      r.appendChild(ops);
+      tbody.appendChild(r);
+    });
+
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function loadOverview() {
+    return api('overview').then(function (o) { state.overview = o; renderOverview(o); });
+  }
+  function loadTokens() {
+    return api('tokens').then(function (d) { state.tokens = d; renderTokens(d); });
+  }
+  function loadBackups() {
+    return api('backups').then(function (d) { state.backups = d; renderBackups(d); });
+  }
+
+  function refreshAll() {
+    return Promise.all([loadOverview(), loadTokens(), loadBackups()]);
+  }
+
+  $('loginForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var btn = $('loginBtn');
+    $('loginErr').textContent = '';
+    btn.disabled = true;
+    api('login', { method: 'POST', body: { username: $('u').value.trim(), password: $('p').value } })
+      .then(function (r) {
+        showPanel();
+        $('whoami').textContent = r.username;
+        return refreshAll();
+      })
+      .then(function () {
+        if (state.overview && state.overview.initialPasswordPending) {
+          toast('登录成功，请尽快修改初始密码');
+        } else {
+          toast('登录成功');
+        }
+      })
+      .catch(function (e) { $('loginErr').textContent = e.message; })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('logoutBtn').addEventListener('click', function () {
+    api('logout', { method: 'POST' }).catch(function () {}).then(showLogin);
+  });
+
+  $('createTokenBtn').addEventListener('click', function () {
+    var name = $('tokenName').value.trim();
+    if (!name) { toast('先给 token 起个名字', true); $('tokenName').focus(); return; }
+    var btn = $('createTokenBtn');
+    btn.disabled = true;
+    api('tokens', { method: 'POST', body: { name: name } })
+      .then(function (t) {
+        $('tokenName').value = '';
+        var box = $('newTokenBox');
+        box.textContent = '';
+        var panel = el('div', 'newtoken');
+        panel.appendChild(el('div', 'hint', '「' + t.name + '」的 token（只显示这一次，保存好）：'));
+        var val = el('div', 'val mono', t.token);
+        panel.appendChild(val);
+        var copy = el('button', 'primary', '复制');
+        copy.onclick = function () {
+          (navigator.clipboard ? navigator.clipboard.writeText(t.token) : Promise.reject())
+            .then(function () { toast('已复制'); })
+            .catch(function () {
+              var range = document.createRange();
+              range.selectNodeContents(val);
+              var sel = window.getSelection();
+              sel.removeAllRanges();
+              sel.addRange(range);
+              toast('已选中，Ctrl+C 复制');
+            });
+        };
+        panel.appendChild(copy);
+        box.appendChild(panel);
+        return Promise.all([loadTokens(), loadOverview()]);
+      })
+      .then(function () { toast('token 已生成'); })
+      .catch(function (e) { toast(e.message, true); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  $('backupNowBtn').addEventListener('click', function () {
+    var btn = $('backupNowBtn');
+    btn.disabled = true;
+    btn.textContent = '备份中…';
+    api('backups', { method: 'POST' })
+      .then(function (r) {
+        toast('备份完成：' + (r.created || '已存在') + '（' + r.seconds + 's）');
+        return Promise.all([loadBackups(), loadOverview()]);
+      })
+      .catch(function (e) { toast(e.message, true); })
+      .then(function () { btn.disabled = false; btn.textContent = '立即备份'; });
+  });
+
+  $('pwdForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var oldPwd = $('oldPwd').value, n1 = $('newPwd').value, n2 = $('newPwd2').value;
+    if (n1.length < 8) { toast('新密码至少 8 位', true); return; }
+    if (n1 !== n2) { toast('两次输入不一致', true); return; }
+    var btn = $('pwdBtn');
+    btn.disabled = true;
+    api('password', { method: 'POST', body: { old: oldPwd, new: n1 } })
+      .then(function () {
+        $('oldPwd').value = ''; $('newPwd').value = ''; $('newPwd2').value = '';
+        $('pwdWarn').hidden = true;
+        toast('密码已更新');
+      })
+      .catch(function (e) { toast(e.message, true); })
+      .then(function () { btn.disabled = false; });
+  });
+
+  api('me')
+    .then(function (r) {
+      $('whoami').textContent = r.username;
+      showPanel();
+      return refreshAll();
+    })
+    .catch(function () { showLogin(); });
+})();
+</script>
+</body>
+</html>
