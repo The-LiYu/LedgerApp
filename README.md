@@ -212,6 +212,7 @@ sudo systemctl start ledger-api
 页面是单文件 `server/app/admin/index.html`，原生 JS，没有构建步骤，改完直接覆盖 `/opt/ledger/app/admin/index.html` 刷新即可。部署位置和进程相关命令见上一节。
 ## 更新日志
 
+- **2.2.1**：换同步后端（含第一次配置）后，历史账目不再漏传——原来只推「本地改过」的行，新后端只会收到配置之后新记的几笔，管理台上就显示「账目只有 5 笔」。现在换目标（水位作废）时先整库拉一遍合并、再把本地全部账目推上去，之后照旧走增量；「保存并同步」同样触发这次全量对齐。
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。
 - **2.1.1**：WebDAV 由两个文件合并成一个——账目与设置（分类 / 月预算）现在同存 `ledger.json`，顶层按 `txs` / `settings` 分键，一次 GET 读全、一次 PUT 写全，同步时不会再出现「账目写了一半、设置没写」；文件名只填名字不带路径，目录交给「目录」字段；2.1.0 生成的 `settings.json` 不再读写，云端留着可以直接删（内置 / 自建服务器仍是 `GET/PUT /api/v1/settings` 那条独立接口，不受影响）。
 - **2.1.0**：分类（自定义 / 图标 / 排序 / 隐藏名单）和月预算也进同步——客户端打成一整份 JSON 按 `updated_at` 后写胜出；内置 / 自建服务器走新的 `GET/PUT /api/v1/settings`（`meta` 表，服务端已升级到 1.1.0），WebDAV 走同目录 `settings.json`；老数据首次同步按「刚改过」处理，不会被另一台设备的出厂设置覆盖，新装机器也不会推空设置；服务器没有 `/settings` 时只在设置页提示「服务器还不支持分类/预算同步」，不影响账目同步。

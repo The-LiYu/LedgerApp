@@ -42,6 +42,7 @@ object SyncEngine {
     private const val PREFS = "ledger_sync"
     private const val KEY_SINCE = "since"
     private const val KEY_SIG = "config_sig"
+    private const val KEY_FULLPUSH = "full_push"
     private const val MAX_ROUNDS = 10
 
     fun sync(context: Context, repo: LedgerRepo): Boolean {
@@ -52,9 +53,14 @@ object SyncEngine {
         SyncState.syncing = true
         return try {
             if (!cfg.configured()) throw IllegalStateException("同步设置还没填完")
-            // 换了同步目标：水位作废，从头对一遍
+            // 换了同步目标：水位作废，从头对一遍；并且下一次要全量推一次本地账目，
+            // 否则新后端只会收到「配置之后改过的几笔」，历史账目永远上不去
             if (prefs.getString(KEY_SIG, null) != cfg.signature()) {
-                prefs.edit().putLong(KEY_SINCE, 0L).putString(KEY_SIG, cfg.signature()).apply()
+                prefs.edit()
+                    .putLong(KEY_SINCE, 0L)
+                    .putBoolean(KEY_FULLPUSH, true)
+                    .putString(KEY_SIG, cfg.signature())
+                    .apply()
             }
 
             SyncState.settingsNote = null
@@ -62,7 +68,7 @@ object SyncEngine {
                 // 账目和设置在同一份快照文件里，一次读写完成
                 syncWebDav(app, cfg, repo)
             } else {
-                syncRest(cfg, repo, prefs)
+                syncRest(cfg, repo, prefs, prefs.getBoolean(KEY_FULLPUSH, false))
                 // 账目同步完再同步设置；设置这块失败不影响账目同步的结论
                 try {
                     syncSettingsRest(app, cfg)
@@ -91,20 +97,37 @@ object SyncEngine {
         }
     }
 
-    /** 内置服务器与自建服务器：逐笔推、按水位增量拉。 */
-    private fun syncRest(cfg: SyncConfig, repo: LedgerRepo, prefs: SharedPreferences) {
+    /**
+     * 内置服务器与自建服务器：逐笔推、按水位增量拉。
+     *
+     * `fullPush` 为真时（首次配置或换了后端）先把云端整库拉下来合并，再把本地全部账目推上去：
+     * 只推「本地改动」的增量会让新后端永远缺历史账目，界面上就会看到「账目只有几笔」。
+     */
+    private fun syncRest(cfg: SyncConfig, repo: LedgerRepo, prefs: SharedPreferences, fullPush: Boolean) {
         val api = apiFor(cfg)
+        var since = prefs.getLong(KEY_SINCE, 0L)
 
-        // 1) 上传本地改动
-        repo.dirtyRows().forEach { row ->
+        // 0) 全量同步：先把云端已有的拉全，避免待会儿整库上传冲掉别端的账
+        if (fullPush) since = pullAll(api, repo, 0L)
+
+        // 1) 上传：全量同步时推本地所有行，平时只推 dirty 行
+        val rows = if (fullPush) repo.allRows() else repo.dirtyRows()
+        rows.forEach { row ->
             val remote = if (row.deleted == 1) api.delete(row.uuid) else api.push(row)
             repo.markClean(row.id)
             // 服务端若有更晚的版本（被别端改过），直接覆盖回本地
             if (remote != null) repo.mergeRemote(listOf(remote))
         }
 
-        // 2) 增量拉取
-        var since = prefs.getLong(KEY_SINCE, 0L)
+        // 2) 增量拉取（全量推送后也顺手补齐这期间别端的改动）
+        since = pullAll(api, repo, since)
+        prefs.edit().putLong(KEY_SINCE, since).apply()
+        if (fullPush) prefs.edit().putBoolean(KEY_FULLPUSH, false).apply()
+    }
+
+    /** 从 `startSince` 起一页页拉到没有新数据为止，返回新的水位。 */
+    private fun pullAll(api: RestApi, repo: LedgerRepo, startSince: Long): Long {
+        var since = startSince
         var rounds = 0
         while (rounds < MAX_ROUNDS) {
             val batch = api.pullSince(since)
@@ -115,7 +138,7 @@ object SyncEngine {
             since = newest
             rounds++
         }
-        prefs.edit().putLong(KEY_SINCE, since).apply()
+        return since
     }
 
     /**
@@ -212,11 +235,15 @@ object SyncEngine {
     }
 }
 
-/** 把增量水位清零，下次同步会从头把云端全部账目拉一遍（修复「只拉到几笔」这类水位错乱）。 */
+/**
+ * 把增量水位清零，下次同步会从头把云端全部账目拉一遍，并把本地全部账目推一遍。
+ * 用来修「云端只收到几笔」「换后端后历史账目丢了」这类水位/增量错乱。
+ */
 fun resetSyncWatermark(context: Context) {
     context.applicationContext
         .getSharedPreferences("ledger_sync", Context.MODE_PRIVATE)
         .edit()
         .putLong("since", 0L)
+        .putBoolean("full_push", true)
         .apply()
 }
