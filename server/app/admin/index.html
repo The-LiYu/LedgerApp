@@ -1,199 +1,696 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
+<!doctype html>
+<html lang="zh-CN" data-type="software" data-radius="soft" data-buttons="pill">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>记账本 · 管理台</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>记账本：同步后端管理台</title>
+<meta name="description" content="管理记账本 App 的同步后端：查看账目与数据库状态，签发和停用设备 Token，下载每日备份。">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<meta property="og:type" content="website">
+<meta property="og:title" content="记账本：同步后端管理台">
+<meta property="og:description" content="查看账目与数据库状态，签发和停用设备 Token，下载每日备份。">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..600&display=swap" rel="stylesheet">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232C6A4D'/%3E%3Cpath d='M9 8h14v4H9zM9 14h10v4H9zM9 20h6v4H9z' fill='%23F4F1E8'/%3E%3C/svg%3E" type="image/svg+xml">
+<meta name="theme-color" content="#f4f1e8">
 <style>
-  :root {
-    --bg: #0f1216;
-    --card: #171c22;
-    --card-2: #1e242c;
-    --line: #262e38;
-    --text: #e8edf3;
-    --muted: #8b98a8;
-    --accent: #4f9cf9;
-    --good: #3ecf8e;
-    --bad: #f26d6d;
+/* ---------- tokens (taste-skill system.css scale, the app's own green) ---------- */
+:root {
+  --p-bg: #f4f1e8; --p-surface: #fdfbf4; --p-ink: #1a1c18; --p-muted: #4a4e43;
+  --p-accent: #2c6a4d; --p-accent-ink: #f4f1e8; --p-action: #2c6a4d; --p-action-ink: #f4f1e8;
+  --p-inv-bg: #1a1c18; --p-inv-surface: #262824; --p-inv-ink: #f4f1e8; --p-inv-muted: #999891;
+  --bg: var(--p-bg); --surface: var(--p-surface); --ink: var(--p-ink); --muted: var(--p-muted);
+  --accent: var(--p-accent); --accent-ink: var(--p-accent-ink);
+  --action: var(--p-action); --action-ink: var(--p-action-ink); --card: var(--p-surface);
+  --line: color-mix(in oklab, var(--ink) 11%, transparent);
+  --line-strong: color-mix(in oklab, var(--ink) 22%, transparent);
+  --font-display: "Outfit", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-text: "Outfit", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500; --display-tracking: -0.02em; --display-tracking-xl: -0.03em;
+  --nav: 72px; --padt: 120px; --padb: 72px; --hgap: 48px; --hpadb: 64px;
+  --container: 1280px; --gut: 80px; --gutter: 24px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --t-label: 13px; --t-small: 14px; --t-body: 16px; --t-lead: 18px; --t-card: 18px; --t-h3: 24px;
+  --t-h2: clamp(30px, 1.72vw + 23.3px, 48px); --t-h1: clamp(38px, 3.24vw + 25.4px, 72px);
+  --r-sm: 8px; --r-md: 12px; --r-lg: 20px; --r-btn: 999px;
+  --btn-h: 44px; --ease: cubic-bezier(.2, .8, .2, 1); --dur: 180ms;
+  --m-in: 150ms; --m-out: 120ms; --m-press: 90ms; --m-image: 600ms; --m-image-out: 400ms;
+  --m-ease: var(--ease); --m-ease-enter: cubic-bezier(.22, 1, .36, 1);
+}
+@media (max-width: 639px) {
+  :root { --nav: 56px; --padt: 96px; --padb: 48px; --hgap: 40px; --hpadb: 24px; --gut: 24px; --gutter: 12px;
+          --t-lead: 18px; --t-card: 18px; --t-h3: 20px; }
+}
+@media (min-width: 640px) and (max-width: 1023px) { :root { --gut: 48px; --padt: 96px; --padb: 56px; } }
+@media (min-width: 1024px) { :root { --t-lead: 20px; --t-card: 20px; --t-h3: 28px; } }
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: auto; scroll-padding-top: calc(var(--nav) + 16px); }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font: 400 var(--t-body)/1.55 var(--font-text);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overflow-x: clip;
+}
+img, svg, video { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+h1, h2, h3, p, ul, ol, figure { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: var(--display-weight);
+  letter-spacing: var(--display-tracking); text-wrap: balance; }
+h1 { font-size: var(--t-h1); line-height: 1.06; }
+#overview > .wrap > .section-head h1 { font-size: clamp(36px, 2.2vw + 24px, 56px); }
+h2 { font-size: var(--t-h2); line-height: 1.1; }
+h3 { font-size: var(--t-h3); line-height: 1.25; }
+.t-label { font-size: var(--t-label); font-weight: 500; line-height: 1.4; letter-spacing: .01em; }
+.t-small { font-size: var(--t-small); line-height: 1.5; }
+.t-lead { font-size: var(--t-lead); line-height: 1.5; }
+.muted { color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; border-radius: 2px; }
+::selection { background: color-mix(in oklab, var(--accent) 26%, transparent); }
+
+/* ---------- grid and screens ---------- */
+.wrap { width: min(100% - 2 * var(--gut), var(--container)); margin-inline: auto; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: var(--gutter); row-gap: var(--s-5); }
+.grid > * { min-width: 0; grid-column: 1 / -1; }
+@media (min-width: 1024px) {
+  .span-3 { grid-column: auto / span 3; } .span-4 { grid-column: auto / span 4; }
+  .span-5 { grid-column: auto / span 5; } .span-6 { grid-column: auto / span 6; }
+  .span-7 { grid-column: auto / span 7; } .span-8 { grid-column: auto / span 8; }
+  .start-6 { grid-column-start: 6; } .start-7 { grid-column-start: 7; } .start-8 { grid-column-start: 8; }
+}
+main > section, footer.closing {
+  position: relative; height: 100vh; height: 100svh;
+  padding: var(--padt) 0 var(--padb);
+}
+
+main > section.hero { overflow: clip; }
+main > section > .wrap, footer.closing > .wrap { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; }
+.section-head { display: grid; gap: var(--s-4); margin-bottom: var(--s-7); max-width: 760px; }
+@media (max-width: 639px) { .section-head { margin-bottom: var(--s-6); } }
+
+/* ---------- nav ---------- */
+.nav {
+  position: fixed; inset: 0 0 auto 0; z-index: 50; height: var(--nav);
+  background: var(--bg); color: var(--ink); border-bottom: 1px solid var(--line);
+}
+.nav__bar { height: 100%; display: flex; align-items: center; gap: var(--s-7); }
+.nav__logo { display: inline-flex; align-items: center; gap: var(--s-2); flex: none; min-height: 44px;
+  font: 500 22px/1 var(--font-display); letter-spacing: -0.02em; }
+.mark { display: inline-block; flex: none; width: 22px; height: 22px; background: var(--accent);
+  -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat; }
+.mark[data-mark="stack"] { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='2' y='2.5' width='20' height='5.5' rx='2.75'/%3E%3Crect x='2' y='9.25' width='14' height='5.5' rx='2.75'/%3E%3Crect x='2' y='16' width='8' height='5.5' rx='2.75'/%3E%3C/svg%3E"); }
+.nav__links { display: flex; align-items: stretch; gap: var(--s-1); flex: 1; min-width: 0; }
+.nav__item { display: flex; align-items: center; height: 100%; }
+.nav__link { position: relative; display: inline-flex; align-items: center; height: 44px; padding: 0 var(--s-3);
+  font-size: 15px; font-weight: 500; white-space: nowrap; }
+.nav__link::before { content: ""; position: absolute; left: var(--s-3); right: var(--s-3); bottom: 6px; height: 2px;
+  background: currentColor; transform: scaleX(0); transform-origin: right;
+  transition: transform var(--m-out) var(--m-ease); }
+.nav__link:hover::before, .nav__link:focus-visible::before, .nav__link[aria-current="true"]::before { transform: scaleX(1); transform-origin: left; transition-duration: var(--m-in); }
+.nav__actions { display: flex; align-items: center; gap: var(--s-4); flex: none; margin-left: auto; }
+.nav__ver { font-size: var(--t-small); color: var(--muted); }
+.nav__toggle { display: none; }
+.skip-link { position: absolute; left: 0; top: 50%; z-index: 2; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; transform: translateY(-50%); }
+.skip-link:focus { width: auto; height: var(--btn-h); padding: 0 var(--s-5); display: inline-flex; align-items: center;
+  clip-path: none; background: var(--bg); color: var(--ink); border: 1px solid var(--line-strong); border-radius: var(--r-btn); }
+body[data-auth="out"] .nav__links, body[data-auth="out"] #logoutBtn { display: none; }
+@media (max-width: 1023px) {
+  .nav__links { display: none; }
+  .nav__toggle { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px;
+    margin-left: auto; border: 1px solid var(--line-strong); border-radius: var(--r-sm); background: none; cursor: pointer; }
+  .nav.is-open .nav__links { display: flex; position: absolute; left: 0; right: 0; top: 100%; flex-direction: column;
+    background: var(--bg); border-bottom: 1px solid var(--line); padding: var(--s-3) var(--gut); gap: 0; }
+  .nav.is-open .nav__item { border-bottom: 1px solid var(--line); }
+  .nav.is-open .nav__item:last-child { border-bottom: 0; }
+  .nav.is-open .nav__link { height: 56px; font-size: 18px; }
+  .nav.is-open .nav__link::before { display: none; }
+  body[data-auth="out"] .nav__toggle { display: none; }
+}
+
+/* ---------- buttons and links ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  height: var(--btn-h); padding: 0 var(--s-6); border-radius: var(--r-btn); border: 1px solid transparent;
+  font: 500 var(--t-body)/1 var(--font-text); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--m-out) var(--m-ease), border-color var(--m-out) var(--m-ease),
+              transform var(--m-press) var(--m-ease);
+}
+.btn--primary { background: var(--action); color: var(--action-ink); }
+.btn--primary:hover { background: color-mix(in oklab, var(--action) 84%, var(--bg)); }
+.btn--secondary { background: none; color: var(--ink); border-color: var(--line-strong); }
+.btn--secondary:hover { background: color-mix(in oklab, var(--bg) 92%, var(--ink)); border-color: color-mix(in oklab, var(--ink) 34%, transparent); }
+.btn:active { transform: translateY(1px) scale(.985); }
+.btn:disabled { opacity: .55; cursor: default; }
+@media (hover: hover) and (pointer: fine) { .btn:not(:disabled):hover { transform: translateY(-1px); } }
+.link { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; position: relative; }
+.link::after { content: ""; position: absolute; left: 0; right: 0; bottom: 8px; height: 1px; background: currentColor;
+  transform: scaleX(0); transform-origin: right; transition: transform var(--m-out) var(--m-ease); }
+.link:hover::after, .link:focus-visible::after { transform: scaleX(1); transform-origin: left; }
+.link--danger { color: #a4342a; }
+.link--sm { font-size: var(--t-small); }
+a.link { text-underline-offset: 4px; }
+
+/* row actions in a table: quiet buttons, no underline, a tint on hover; the button element's own
+   chrome is reset first (it would otherwise draw a grey box inside the row) */
+.act {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 32px; padding: 0 var(--s-3); border-radius: var(--r-sm);
+  border: 1px solid transparent; background: none; color: var(--ink);
+  font: 500 var(--t-small)/1 var(--font-text); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--m-out) var(--m-ease), color var(--m-out) var(--m-ease),
+              border-color var(--m-out) var(--m-ease);
+}
+.act:hover { background: color-mix(in oklab, var(--ink) 7%, transparent); }
+.act:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.act:disabled { opacity: .45; cursor: default; }
+.act--danger { color: #a4342a; }
+.act--danger:hover { background: color-mix(in oklab, #a4342a 10%, transparent); }
+.act + .act { margin-left: var(--s-1); }
+@media (max-width: 639px) { .act { height: 44px; padding: 0 var(--s-4); } }
+
+/* ---------- hero ---------- */
+.hero { padding: calc(var(--nav) + var(--hgap)) 0 var(--hpadb); }
+.hero > .wrap { height: 100%; display: flex; flex-direction: column; }
+.hero-text { flex: 1 1 0; min-height: 0; align-items: stretch; }
+.hero-text > :first-child { display: flex; flex-direction: column; }
+.hero-title { display: grid; gap: var(--s-5); }
+.hero-notice { font-size: var(--t-small); font-weight: 500; color: var(--ink); }
+.hero-notice b { color: var(--accent); font-weight: 500; }
+.hero-lead { max-width: 44ch; color: var(--ink); }
+.hero-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-4) var(--gutter);
+  margin: auto 0 0; padding-top: var(--s-7); }
+.hero-facts > div { display: grid; gap: var(--s-1); align-content: start; }
+.hero-facts dt { font-size: var(--t-small); color: var(--muted); }
+.hero-facts dd { margin: 0; font-weight: 500; }
+@media (max-width: 1023px) { .hero-facts { display: none; } }
+.flow-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
+  padding: var(--s-5); display: flex; flex-direction: column; height: 100%; }
+.flow-card svg { width: 100%; flex: 1 1 0; min-height: 0; }
+.flow-card .t-small { color: var(--muted); }
+@media (max-width: 1023px) {
+  .hero > .wrap { height: auto; }
+  .hero-text { flex: none; row-gap: var(--s-6); }
+  .flow-card { padding: var(--s-4); height: auto; }
+  .flow-card svg { flex: none; height: auto; }
+}
+@media (max-width: 639px) {
+  .hero { padding-top: calc(var(--nav) + 24px); padding-bottom: 20px; }
+  .hero-title { gap: var(--s-3); }
+  .hero h1 { font-size: 30px; line-height: 1.1; }
+  .hero-lead { font-size: 15px; line-height: 1.45; }
+  .hero-notice { font-size: 13px; }
+  .login-form { gap: var(--s-3); margin-top: var(--s-5) !important; }
+  .field :is(input, select) { height: 44px; }
+  .flow-card { margin-top: var(--s-4); }
+  .flow-card svg { max-height: 148px; }
+  .flow-card { padding: var(--s-3); }
+  .login-form { gap: var(--s-2); }
+  .btn-row { margin-top: var(--s-1); }
+}
+
+/* ---------- forms ---------- */
+.form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); }
+.form > :is(.field--full, .btn-row, .form__status, p) { grid-column: 1 / -1; }
+.field { display: grid; gap: var(--s-2); font-size: var(--t-small); font-weight: 500; }
+.field :is(input, select) {
+  width: 100%; height: 48px; padding: 0 var(--s-4); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+  background: var(--bg); color: var(--ink); font: 400 var(--t-body)/1.4 var(--font-text);
+}
+.field :is(input, select):focus-visible { outline: 2px solid var(--action); outline-offset: 1px; border-color: var(--action); }
+.form { --error: color-mix(in oklab, #b3261e 78%, var(--ink)); }
+.field [aria-invalid="true"] { border: 2px solid var(--error); }
+.form__status { min-height: 1.5em; font-size: var(--t-small); color: var(--ink); }
+.form__status:empty { min-height: 0; }
+.form__status.is-error { color: var(--error); }
+.btn-row { display: flex; gap: var(--s-3); flex-wrap: wrap; }
+.login-form { max-width: 460px; }
+@media (max-width: 639px) { .form { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- panel sections ---------- */
+.panel-body { min-height: 0; flex: 1 1 0; }
+.panel-body.grid { display: grid; grid-template-rows: minmax(0, 1fr); }
+.panel-body > .span-4, .panel-body > .span-5, .panel-body > .span-6, .panel-body > .span-7 { min-height: 0; }
+.fill-card { height: 100%; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-5);
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-6); }
+.fill-card > .grow { flex: 1 1 0; min-height: 0; }
+.sec-art { width: 100%; height: auto; margin-top: var(--s-5); color: var(--ink); }
+
+/* the diagrams' own type: drawn at 400 units, so it is set a step larger than the page's small text */
+.diagram, .fill-card > svg { font-size: 14px; }
+
+@media (max-width: 639px) {
+  .sec-art { margin-top: var(--s-4); }
+}
+.fill-card > .scroll { flex: 1 1 0; min-height: 200px; }
+@media (max-width: 639px) { .fill-card { padding: var(--s-4); } }
+.stat-list { display: grid; gap: 0; }
+.stat-list > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-5);
+  align-items: baseline; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+.stat-list > div:first-child { padding-top: 0; }
+.stat-list dt { color: var(--muted); font-size: var(--t-small); }
+.stat-list dd { margin: 0; font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+.diagram { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5);
+  display: grid; gap: var(--s-4); align-content: start; }
+.diagram svg { width: 100%; height: auto; }
+.fill-card > svg { flex: none; width: 100%; height: auto; }
+.scroll { flex: 1 1 0; min-height: 200px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-md);
+  background: var(--surface); }
+.tbl { width: 100%; border-collapse: collapse; }
+.tbl th, .tbl td { text-align: left; padding: 0 var(--s-4); height: 56px; border-bottom: 1px solid var(--line);
+  font-size: var(--t-small); vertical-align: middle; }
+.tbl th { position: sticky; top: 0; z-index: 1; background: var(--surface); height: 44px; color: var(--muted);
+  font-weight: 500; font-size: var(--t-label); }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td.ops { text-align: right; white-space: nowrap; }
+.tbl td.ops > * { vertical-align: middle; }
+.tbl .mono { font-size: 13px; }
+.empty { padding: var(--s-6); color: var(--muted); font-size: var(--t-small); }
+/* a phone: each row becomes a small block, its fields labelled by their column head */
+@media (max-width: 639px) {
+  /* a phone: the section grows with what it holds, so nothing is scrolled inside a box or spills */
+  main > section, footer.closing { height: auto; min-height: 100svh; }
+  main > section.hero { height: auto; min-height: 100svh; }
+  .panel-body, .panel-body.grid { display: flex; flex-direction: column; gap: var(--s-4); flex: none; min-height: auto; }
+  .panel-body.grid > * { flex: none; }
+  .fill-card { overflow: visible; height: auto; }
+  .scroll { flex: none; min-height: 0; overflow: visible; border: 0; background: none; }
+  .panel-body.grid > [style] { display: block !important; }
+  .tbl, .tbl tbody, .tbl tr, .tbl td { display: block; width: 100%; }
+  .tbl thead { display: none; }
+  .tbl tr { border: 0; border-bottom: 1px solid var(--line); background: none;
+    padding: var(--s-3) 0; margin: 0; }
+  .tbl tr:last-child { border-bottom: 0; }
+  .tbl td { height: auto; padding: 6px 0; border: 0; display: grid; grid-template-columns: 84px minmax(0, 1fr);
+    gap: var(--s-3); align-items: baseline; }
+  .tbl td::before { content: attr(data-th); color: var(--muted); font-size: var(--t-label); }
+  .tbl td.ops { display: flex; gap: var(--s-2); justify-content: flex-start; padding-top: var(--s-2); }
+  .tbl td.ops::before { content: none; }
+  .tbl td.mono { word-break: break-all; }
+}
+.tag { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--s-3); border-radius: 999px;
+  border: 1px solid var(--line-strong); font-size: var(--t-label); white-space: nowrap; }
+.tag.on { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, transparent); }
+.tag.off { color: var(--muted); }
+.warn { border: 1px solid color-mix(in oklab, #b3261e 40%, transparent); background: color-mix(in oklab, #b3261e 7%, var(--bg));
+  color: var(--ink); border-radius: var(--r-md); padding: var(--s-3) var(--s-4); font-size: var(--t-small); margin-bottom: var(--s-5); }
+.newtoken { border: 1px solid color-mix(in oklab, var(--accent) 45%, transparent);
+  background: color-mix(in oklab, var(--accent) 8%, var(--bg)); border-radius: var(--r-md);
+  padding: var(--s-4); display: grid; gap: var(--s-3); margin-bottom: var(--s-4); }
+.newtoken .val { font-family: var(--font-mono); font-size: 13px; word-break: break-all; }
+.meta-row { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); align-items: center; color: var(--muted);
+  font-size: var(--t-small); }
+
+/* ---------- footer ---------- */
+
+.footer.closing > .wrap { justify-content: space-between; }
+.footer .closing__cta { gap: var(--s-5); }
+.steps-list > li { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-4);
+  min-height: 52px; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+.steps-list > li:last-child { border-bottom: 0; }
+.steps-list a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; }
+.steps-list a:hover, .steps-list a:focus-visible { text-decoration: underline; text-underline-offset: 4px; }
+.steps-list .rows__value { color: var(--muted); font-size: var(--t-small); }
+.footer .closing__links { display: grid; gap: var(--s-6); }
+.footer .footer__nav { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-6); font-size: var(--t-body); }
+.footer .footer__nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.footer__legal { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); align-items: center;
+  border-top: 1px solid var(--line); padding-top: var(--s-4); color: var(--muted); font-size: var(--t-small); }
+
+/* ---------- toast ---------- */
+#toast { position: fixed; left: 50%; bottom: 24px; z-index: 60; transform: translateX(-50%) translateY(12px);
+  background: var(--p-inv-bg); color: var(--p-inv-ink); border-radius: var(--r-md); padding: 12px 18px;
+  font-size: var(--t-small); max-width: min(86vw, 480px); opacity: 0; pointer-events: none;
+  transition: opacity var(--m-out) var(--m-ease), transform var(--m-out) var(--m-ease); }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+#toast.bad { background: #5c1f18; color: #ffe7e2; }
+
+/* ---------- the hero entrance (once on load) ---------- */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html.m-enter:not(.m-enter-done) .hero[data-enter] :is(h1, .hero-notice, .hero-lead, .btn-row, .hero-facts, .login-form) {
+    opacity: 0; animation: m-enter 700ms var(--m-ease-enter) both;
   }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body {
-    margin: 0; background: var(--bg); color: var(--text);
-    font: 14px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    -webkit-font-smoothing: antialiased;
-  }
-  .wrap { max-width: 1040px; margin: 0 auto; padding: 24px 18px 64px; }
-  h1 { font-size: 20px; margin: 0; letter-spacing: .5px; }
-  h2 { font-size: 15px; margin: 0 0 14px; font-weight: 600; }
-  .muted { color: var(--muted); }
-  .row { display: flex; align-items: center; gap: 10px; }
-  .spread { justify-content: space-between; }
-  .grow { flex: 1; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    padding: 18px 18px 16px; margin-top: 16px;
-  }
-  header.top {
-    display: flex; align-items: center; justify-content: space-between;
-    padding-bottom: 16px; border-bottom: 1px solid var(--line);
-  }
-  .badge {
-    font-size: 12px; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid var(--line); color: var(--muted);
-  }
-  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .stat .k { color: var(--muted); font-size: 12px; }
-  .stat .v { font-size: 20px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  tr:last-child td { border-bottom: none; }
-  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-  input {
-    background: var(--card-2); border: 1px solid var(--line); color: var(--text);
-    border-radius: 9px; padding: 9px 11px; font-size: 14px; outline: none; width: 100%;
-  }
-  input:focus { border-color: var(--accent); }
-  button {
-    background: var(--card-2); color: var(--text); border: 1px solid var(--line);
-    border-radius: 9px; padding: 8px 14px; font-size: 13px; cursor: pointer;
-    transition: .15s ease; white-space: nowrap;
-  }
-  button:hover { border-color: #3a4656; background: #232b34; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #07131f; font-weight: 600; }
-  button.primary:hover { filter: brightness(1.08); }
-  button.danger { color: var(--bad); }
-  button.danger:hover { border-color: var(--bad); }
-  button.ghost { background: transparent; }
-  button:disabled { opacity: .5; cursor: default; }
-  .tag { font-size: 12px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
-  .tag.on { color: var(--good); border-color: rgba(62,207,142,.4); }
-  .tag.off { color: var(--muted); }
-  .login-wrap { min-height: 88vh; display: flex; align-items: center; justify-content: center; }
-  .login { width: 100%; max-width: 360px; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 26px 22px; }
-  .login h1 { font-size: 18px; margin-bottom: 4px; }
-  .login .field { margin-top: 14px; }
-  .login .field label { display: block; color: var(--muted); font-size: 12px; margin-bottom: 6px; }
-  .hint { font-size: 12px; color: var(--muted); }
-  .err { color: var(--bad); font-size: 13px; min-height: 20px; margin-top: 10px; }
-  #toast {
-    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(16px);
-    background: #232b34; border: 1px solid var(--line); color: var(--text);
-    padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0;
-    transition: .2s ease; pointer-events: none; max-width: 86vw;
-  }
-  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  #toast.bad { border-color: rgba(242,109,109,.5); color: #ffb3b3; }
-  .newtoken {
-    margin-top: 12px; padding: 12px; border-radius: 10px;
-    background: rgba(79,156,249,.08); border: 1px solid rgba(79,156,249,.35);
-  }
-  .newtoken .val { word-break: break-all; margin: 8px 0; }
-  .stack { display: flex; flex-direction: column; gap: 10px; }
-  .field-row { display: flex; gap: 10px; flex-wrap: wrap; }
-  .field-row > input { flex: 1 1 220px; }
-  .field-row > button { flex: 0 0 auto; }
-  .foot { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: center; }
-  .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
-  .warn {
-    margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px;
-    background: rgba(242,109,109,.08); border: 1px solid rgba(242,109,109,.35); color: #ffc0c0;
-  }
-  @media (max-width: 720px) {
-    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-  @media (max-width: 640px) {
-    .wrap { padding: 16px 12px 48px; }
-    th:nth-child(3), td:nth-child(3) { display: none; }
-  }
+  html.m-enter .hero[data-enter] :is(h1) { animation-delay: 0ms; }
+  html.m-enter .hero[data-enter] :is(.hero-notice) { animation-delay: 60ms; }
+  html.m-enter .hero[data-enter] :is(.hero-lead) { animation-delay: 120ms; }
+  html.m-enter .hero[data-enter] :is(.login-form, .btn-row) { animation-delay: 200ms; }
+  html.m-enter .hero[data-enter] :is(.hero-facts) { animation-delay: 280ms; }
+}
+@keyframes m-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .btn, .link::after, .nav__link::before, #toast { transition: none !important; }
+  .btn:hover, .btn:active { transform: none !important; }
+}
 </style>
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
 </head>
-<body>
-<div class="wrap">
-  <section id="loginView" class="login-wrap" hidden>
-    <form class="login" id="loginForm" autocomplete="on">
-      <h1>记账本 · 管理台</h1>
-      <div class="hint">同步后端 administration</div>
-      <div class="field">
-        <label for="u">用户名</label>
-        <input id="u" name="username" value="admin" autocomplete="username">
-      </div>
-      <div class="field">
-        <label for="p">密码</label>
-        <input id="p" name="password" type="password" autocomplete="current-password" placeholder="初始密码见服务器 /opt/ledger/admin-initial-password">
-      </div>
-      <div class="err" id="loginErr"></div>
-      <button class="primary" style="width:100%;margin-top:6px" type="submit" id="loginBtn">登录</button>
-    </form>
-  </section>
-
-  <main id="panelView" hidden>
-    <header class="top">
-      <div class="row">
-        <h1>记账本 · 管理台</h1>
-        <span class="badge mono" id="verBadge">—</span>
-      </div>
-      <div class="row">
-        <span class="muted" id="whoami"></span>
-        <button class="ghost" id="logoutBtn">退出</button>
-      </div>
-    </header>
-
-    <div id="pwdWarn" class="warn" hidden>
-      你还在用初始密码。初始密码文件在服务器上明文存在，建议现在改掉。
+<body data-auth="out">
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">跳到内容</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="stack" aria-hidden="true"></span>记账本</a>
+    <nav class="nav__links" aria-label="主导航">
+      <div class="nav__item"><a class="nav__link" href="#overview">概览</a></div>
+      <div class="nav__item"><a class="nav__link" href="#tokens">访问 Token</a></div>
+      <div class="nav__item"><a class="nav__link" href="#backups">备份</a></div>
+      <div class="nav__item"><a class="nav__link" href="#account">账户</a></div>
+    </nav>
+    <div class="nav__actions">
+      <span class="nav__ver mono" aria-hidden="true">v1.2.0</span>
+      <button class="btn btn--secondary" type="button" id="logoutBtn">退出</button>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="菜单">
+        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
     </div>
+  </div>
+</header>
 
-    <div class="grid" id="overview"></div>
-
-    <section class="card">
-      <div class="row spread" style="margin-bottom:12px">
-        <h2 style="margin:0">访问 Token</h2>
-        <span class="hint">每台设备一枚，可单独停用；删除后该设备立即 403</span>
-      </div>
-      <div class="field-row" style="margin-bottom:12px">
-        <input id="tokenName" placeholder="给这枚 token 起个名字，如「小米手机」" maxlength="32">
-        <button class="primary" id="createTokenBtn">生成 token</button>
-      </div>
-      <div id="newTokenBox"></div>
-      <div id="tokenTable"></div>
-    </section>
-
-    <section class="card">
-      <div class="row spread" style="margin-bottom:12px">
-        <h2 style="margin:0">备份</h2>
-        <div class="row">
-          <span class="hint" id="backupDir"></span>
-          <button class="primary" id="backupNowBtn">立即备份</button>
+<main id="top">
+  <!-- 第一屏：登录。未登录时只有这一节可见，页面结构按一屏一节。 -->
+  <section class="hero" id="login" data-enter aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-text grid">
+        <div class="span-6">
+          <div class="hero-title">
+            <p class="hero-notice">服务端 <b>1.2.0</b> · 会话 12 小时 · 每天 03:30 自动备份</p>
+            <h1 id="hero-h">记账本同步后端，设备 Token 管理台</h1>
+            <p class="t-lead hero-lead">登录后签发每台设备的访问 Token、查看账目与数据库状态、下载每日备份。密码错 5 次锁 5 分钟。</p>
+          </div>
+          <form class="form login-form" id="loginForm" autocomplete="on" novalidate style="margin-top:var(--s-6)">
+            <div class="field">
+              <label for="u">用户名</label>
+              <input id="u" name="username" type="text" value="admin" autocomplete="username" required aria-describedby="u-err">
+              <p class="field__error" id="u-err" hidden>填写管理员用户名，默认 admin。</p>
+            </div>
+            <div class="field">
+              <label for="p">密码</label>
+              <input id="p" name="password" type="password" autocomplete="current-password" required aria-describedby="p-err">
+              <p class="field__error" id="p-err" hidden>填写密码。初始密码在服务器 /opt/ledger/admin-initial-password。</p>
+            </div>
+            <div class="btn-row"><button class="btn btn--primary" type="submit" id="loginBtn">登录管理台</button></div>
+            <p class="form__status" role="status" data-form-status id="loginStatus"></p>
+          </form>
+          <dl class="hero-facts">
+            <div><dt>接口</dt><dd class="mono">/api/v1</dd></div>
+            <div><dt>数据库</dt><dd>SQLite WAL</dd></div>
+            <div><dt>备份保留</dt><dd>14 天</dd></div>
+          </dl>
+        </div>
+        <div class="span-6 start-7" aria-hidden="true">
+          <div class="flow-card">
+            <svg viewBox="0 0 520 300" role="img" aria-label="同步链路：手机 App 用 Bearer Token 请求 /api/v1，ledger-api 写入 SQLite，每日 03:30 备份到文件">
+              <g fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="1.5">
+                <path d="M150 78H210" /><path d="M330 78h56" /><path d="M296 106v52" />
+              </g>
+              <g font-family="var(--font-text)" font-size="13" fill="currentColor">
+                <rect x="18" y="48" width="132" height="60" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="36" y="74">手机 App</text><text x="36" y="94" fill-opacity=".6" font-size="12">离线记一笔</text>
+                <rect x="210" y="48" width="120" height="60" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="226" y="74">Bearer Token</text><text x="226" y="94" fill-opacity=".6" font-size="12">每设备一枚</text>
+                <rect x="386" y="48" width="116" height="60" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="400" y="74">ledger-api</text><text x="400" y="94" fill-opacity=".6" font-size="12">:3011</text>
+                <rect x="206" y="158" width="180" height="60" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="222" y="184">SQLite（WAL）</text><text x="222" y="204" fill-opacity=".6" font-size="12">账目 · 设置 · Token</text>
+                <rect x="206" y="238" width="180" height="46" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="222" y="266">备份 03:30 · 保留 14 天</text>
+              </g>
+              <circle cx="330" cy="78" r="3.5" fill="var(--accent)" />
+              <circle cx="296" cy="132" r="3.5" fill="var(--accent)" />
+            </svg>
+          </div>
         </div>
       </div>
-      <div id="backupTable"></div>
-      <div class="hint" style="margin-top:10px">每天 03:30 自动备份一次，保留 14 天；这里只做查看/下载/删除，不提供还原。</div>
-    </section>
+    </div>
+  </section>
 
-    <section class="card">
-      <h2>修改密码</h2>
-      <form class="stack" id="pwdForm" style="max-width:380px">
-        <input id="oldPwd" type="password" placeholder="原密码" autocomplete="current-password">
-        <input id="newPwd" type="password" placeholder="新密码（至少 8 位）" autocomplete="new-password">
-        <input id="newPwd2" type="password" placeholder="再输一次新密码" autocomplete="new-password">
-        <div><button class="primary" type="submit" id="pwdBtn">保存新密码</button></div>
-      </form>
-    </section>
+  <!-- 概览 -->
+  <section class="section" id="overview" hidden aria-labelledby="overview-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h1 id="overview-h">数据库概览</h1>
+        <p class="t-small muted">每次打开这页都会重新读取 SQLite，数字是当下那一刻的。</p>
+      </div>
+      <div class="warn" id="pwdWarn" hidden>你还在用初始密码。初始密码文件在服务器上明文存在，建议现在改掉。</div>
+      <div class="panel-body grid">
+        <div class="span-5">
+          <div class="fill-card"><dl class="stat-list" id="statList"></dl></div>
+        </div>
+        <div class="span-6 start-7">
+          <div class="fill-card">
+            <svg viewBox="0 0 420 220" role="img" aria-label="数据流：tx、meta、api_token 三张表写入 ledger.db（WAL 模式），每天 03:30 复制到备份目录">
+              <defs>
+                <marker id="flow-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                  <path d="M0 0 8 4 0 8z" fill="currentColor" fill-opacity=".45" />
+                </marker>
+              </defs>
+              <g fill="none" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2">
+                <path d="M138 38C158 38 156 76 178 76" marker-end="url(#flow-arrow)" />
+                <path d="M138 110h40" marker-end="url(#flow-arrow)" />
+                <path d="M138 182C158 182 156 144 178 144" marker-end="url(#flow-arrow)" />
+                <path d="M298 110h18" marker-end="url(#flow-arrow)" />
+              </g>
+              <g font-family="var(--font-text)" fill="currentColor">
+                <rect x="0" y="18" width="138" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="15" y="44" font-size="14">tx 表</text>
+                <rect x="0" y="90" width="138" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="15" y="116" font-size="14">meta 表</text>
+                <rect x="0" y="162" width="138" height="40" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="15" y="188" font-size="13">api_token 表</text>
 
-    <div class="foot">数据目录 /opt/ledger · 接口 /api/v1 · 本页 /admin</div>
-  </main>
-</div>
-<div id="toast"></div>
+                <rect x="184" y="58" width="112" height="104" rx="12" fill="none" stroke="currentColor" stroke-opacity=".45" />
+                <text x="197" y="92" font-size="14">ledger.db</text>
+                <text x="197" y="113" font-size="11.5" fill-opacity=".7">SQLite · WAL</text>
+                <text x="197" y="132" font-size="11.5" fill-opacity=".7">ledger-api 写</text>
+
+                <rect x="318" y="58" width="100" height="104" rx="12" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                <text x="330" y="92" font-size="14">备份目录</text>
+                <text x="330" y="113" font-size="11.5" fill-opacity=".7">db.gz</text>
+                <text x="330" y="132" font-size="11.5" fill-opacity=".7">保留 14 天</text>
+              </g>
+              <circle cx="166" cy="110" r="3.5" fill="var(--accent)" />
+            </svg>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 访问 Token -->
+  <section class="section" id="tokens" hidden aria-labelledby="tokens-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="tokens-h">访问 Token</h2>
+        <p class="t-small muted">每台设备一枚，可单独停用；删除或停用后，该设备下一次同步立即 403。</p>
+      </div>
+      <div class="panel-body grid">
+        <div class="span-4">
+          <div class="fill-card">
+          <form class="form" id="tokenForm" novalidate style="grid-template-columns:minmax(0,1fr)">
+            <div class="field">
+              <label for="tokenName">设备名</label>
+              <input id="tokenName" name="tokenName" type="text" maxlength="32" autocomplete="off" placeholder="例如 小米手机" aria-describedby="tokenName-err">
+              <p class="field__error" id="tokenName-err" hidden>给这枚 token 起个名字，方便在表里认出来。</p>
+            </div>
+            <div class="btn-row"><button class="btn btn--primary" type="submit" id="createTokenBtn">生成 Token</button></div>
+            <p class="form__status" role="status" data-form-status id="tokenStatus"></p>
+          </form>
+          <div id="newTokenBox" style="margin-top:var(--s-5)"></div>
+          <svg class="sec-art" viewBox="0 0 400 128" role="img" aria-label="一台设备持有一枚 Token，服务端按 Token 认出设备">
+            <defs>
+              <marker id="tok-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0 8 4 0 8z" fill="currentColor" fill-opacity=".45" />
+              </marker>
+            </defs>
+            <g fill="none" stroke="currentColor" stroke-opacity=".38" stroke-width="1.2">
+              <path d="M110 58h18" marker-end="url(#tok-arrow)" />
+              <path d="M272 58h18" marker-end="url(#tok-arrow)" />
+            </g>
+            <g font-family="var(--font-text)" fill="currentColor">
+              <rect x="0" y="30" width="110" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+              <text x="14" y="54" font-size="13.5">设备</text>
+              <text x="14" y="73" font-size="11.5" fill-opacity=".7">每台一枚</text>
+
+              <rect x="130" y="30" width="140" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".45" />
+              <text x="143" y="54" font-size="13.5">Token</text>
+              <text x="143" y="73" font-size="11.5" fill-opacity=".7">生成时显示一次</text>
+
+              <rect x="292" y="30" width="108" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+              <text x="304" y="54" font-size="13.5">服务端</text>
+              <text x="304" y="73" font-size="11.5" fill-opacity=".7">可停用 · 403</text>
+            </g>
+          </svg>
+          <p class="t-small muted">明文 token 只在生成时显示一次。丢了就删掉旧的重发一枚。</p>
+          </div>
+        </div>
+        <div class="span-7 start-6" style="display:flex;flex-direction:column;min-height:0">
+          <div class="scroll"><div id="tokenTable"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 备份 -->
+  <section class="section" id="backups" hidden aria-labelledby="backups-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="backups-h">每日备份</h2>
+        <p class="t-small muted">每天 03:30 自动备份一次，保留 14 天；这里只做查看、下载、删除，不提供还原。</p>
+      </div>
+      <div class="panel-body grid">
+        <div class="span-4">
+          <div class="fill-card">
+            <svg viewBox="0 0 380 250" role="img" aria-label="备份流程：sqlite3 在线快照，完整性检查，gzip 压缩，保留 14 天" style="width:100%;height:auto">
+              <g fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="1.5"><path d="M40 54v152" /></g>
+              <g font-family="var(--font-text)" font-size="13" fill="currentColor">
+                <circle cx="40" cy="54" r="6" fill="var(--accent)" /><text x="60" y="59">sqlite3 .backup 在线快照</text>
+                <circle cx="40" cy="104" r="6" fill="none" stroke="currentColor" stroke-opacity=".4" /><text x="60" y="109">PRAGMA integrity_check</text>
+                <circle cx="40" cy="154" r="6" fill="none" stroke="currentColor" stroke-opacity=".4" /><text x="60" y="159">gzip 成 ledger-时间戳.db.gz</text>
+                <circle cx="40" cy="204" r="6" fill="none" stroke="currentColor" stroke-opacity=".4" /><text x="60" y="209">保留最近 14 天</text>
+              </g>
+            </svg>
+            <div class="meta-row"><span>目录</span><span class="mono" id="backupDir">—</span></div>
+            <div class="btn-row" style="margin-top:auto"><button class="btn btn--primary" type="button" id="backupNowBtn">立即备份</button></div>
+            <p class="form__status" role="status" id="backupStatus"></p>
+          </div>
+        </div>
+        <div class="span-7 start-6" style="display:flex;flex-direction:column;min-height:0">
+          <div class="scroll"><div id="backupTable"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 账户 -->
+  <section class="section" id="account" hidden aria-labelledby="account-h">
+    <div class="wrap">
+      <div class="section-head">
+        <h2 id="account-h">账户与密码</h2>
+        <p class="t-small muted">密码用 PBKDF2-HMAC-SHA256 存 20 万轮加随机盐，不存明文。改完密码，服务器上的初始密码文件会被删掉。</p>
+      </div>
+      <div class="panel-body grid">
+        <div class="span-5">
+          <div class="fill-card">
+          <form class="form" id="pwdForm" novalidate style="grid-template-columns:minmax(0,1fr)">
+            <div class="field">
+              <label for="oldPwd">原密码</label>
+              <input id="oldPwd" name="oldPwd" type="password" autocomplete="current-password" required aria-describedby="oldPwd-err">
+              <p class="field__error" id="oldPwd-err" hidden>填写当前密码。</p>
+            </div>
+            <div class="field">
+              <label for="newPwd">新密码</label>
+              <input id="newPwd" name="newPwd" type="password" autocomplete="new-password" minlength="8" required aria-describedby="newPwd-err">
+              <p class="field__error" id="newPwd-err" hidden>新密码至少 8 位。</p>
+            </div>
+            <div class="field">
+              <label for="newPwd2">再输一次新密码</label>
+              <input id="newPwd2" name="newPwd2" type="password" autocomplete="new-password" minlength="8" required aria-describedby="newPwd2-err">
+              <p class="field__error" id="newPwd2-err" hidden>两次输入要一致。</p>
+            </div>
+            <div class="btn-row"><button class="btn btn--primary" type="submit" id="pwdBtn">保存新密码</button></div>
+            <p class="form__status" role="status" data-form-status id="pwdStatus"></p>
+          </form>
+          </div>
+        </div>
+        <div class="span-6 start-7">
+          <div class="fill-card">
+          <svg class="sec-art" viewBox="0 0 400 96" role="img" aria-label="密码加盐后经过 20 万轮 PBKDF2-HMAC-SHA256 得到哈希，再签出 12 小时的会话 Cookie">
+            <defs>
+              <marker id="pw-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
+                <path d="M0 0 8 4 0 8z" fill="currentColor" fill-opacity=".45" />
+              </marker>
+            </defs>
+            <g fill="none" stroke="currentColor" stroke-opacity=".35" stroke-width="1.2">
+              <path d="M118 48h22" marker-end="url(#pw-arrow)" />
+              <path d="M277 48h22" marker-end="url(#pw-arrow)" />
+            </g>
+            <g font-family="var(--font-text)" fill="currentColor">
+              <rect x="0" y="20" width="118" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+              <text x="13" y="44" font-size="13.5">密码 + 随机盐</text>
+              <text x="13" y="62" font-size="11.5" fill-opacity=".7">不存明文</text>
+
+              <rect x="140" y="20" width="137" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".45" />
+              <text x="153" y="44" font-size="13">PBKDF2 · 20 万轮</text>
+              <text x="153" y="62" font-size="11.5" fill-opacity=".7">HMAC-SHA-256</text>
+
+              <rect x="299" y="20" width="101" height="56" rx="10" fill="none" stroke="currentColor" stroke-opacity=".28" />
+              <text x="311" y="44" font-size="13.5">会话 Cookie</text>
+              <text x="311" y="62" font-size="11.5" fill-opacity=".7">12 小时</text>
+            </g>
+          </svg>
+          <h3 class="t-card">会话与安全</h3>
+          <dl class="stat-list">
+            <div><dt>登录账号</dt><dd id="whoami">—</dd></div>
+            <div><dt>会话时长</dt><dd>12 小时</dd></div>
+            <div><dt>密码存储</dt><dd>PBKDF2 · 200,000 轮</dd></div>
+            <div><dt>登录限速</dt><dd>5 次失败锁 5 分钟</dd></div>
+            <div><dt>接口前缀</dt><dd class="mono">/api/v1</dd></div>
+            <div><dt>Cookie</dt><dd>HttpOnly · SameSite=Lax</dd></div>
+          </dl>
+          <p class="t-small muted" style="margin-top:auto">带 cookie 的写操作只接受同源请求；登录失败 5 次按 IP 锁 5 分钟。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer closing" id="contact" aria-labelledby="close-h" hidden>
+  <div class="wrap">
+    <div class="closing__cta grid" style="max-width:none">
+      <div class="span-6">
+        <div class="section-head" style="margin-bottom:0">
+          <h2 id="close-h">把每台设备管清楚</h2>
+          <p class="t-lead">退出登录后，这页回到登录界面。设备的 Token 不受影响。</p>
+        </div>
+        <div class="btn-row" style="margin-top:var(--s-6)"><button class="btn btn--primary" type="button" id="logoutBtn2">退出管理台</button></div>
+      </div>
+      <div class="span-6 start-7">
+        <div class="fill-card">
+          <p class="t-label muted">接下来可以做什么</p>
+          <ul class="rows steps-list">
+            <li><a href="#tokens">签发新设备 Token</a><span class="rows__value">每台一枚</span></li>
+            <li><a href="#backups">下载最近一次备份</a><span class="rows__value">每天 03:30</span></li>
+            <li><a href="#account">改掉初始密码</a><span class="rows__value">至少 8 位</span></li>
+            <li><a href="#overview">核对账目与数据库大小</a><span class="rows__value">实时读取</span></li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4">
+          <a class="nav__logo" href="#top"><span class="mark" data-mark="stack" aria-hidden="true"></span>记账本</a>
+          <p class="t-small muted" style="margin-top:var(--s-3)">同步后端 v1.2.0 · 数据目录 /opt/ledger · 接口 /api/v1 · 本页 /admin</p>
+        </div>
+        <nav class="span-6 start-7 footer__nav" aria-label="页内导航">
+          <a href="#overview">概览</a><a href="#tokens">访问 Token</a><a href="#backups">备份</a><a href="#account">账户</a>
+        </nav>
+      </div>
+      <div class="footer__legal">
+        <span>© 2026 记账本</span>
+        <span>仅限本人使用</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 (function () {
   var API = (location.pathname.charAt(location.pathname.length - 1) === '/'
     ? location.pathname : location.pathname + '/') + 'api/';
-
-  var state = { overview: null, tokens: null, backups: null };
   var $ = function (id) { return document.getElementById(id); };
+  var state = { overview: null };
+  var PANEL = ['overview', 'tokens', 'backups', 'account'];
+  var FOOTER = 'contact';
 
   function toast(msg, bad) {
     var el = $('toast');
@@ -201,6 +698,11 @@
     el.className = bad ? 'show bad' : 'show';
     clearTimeout(toast.timer);
     toast.timer = setTimeout(function () { el.className = ''; }, 2600);
+  }
+
+  function say(node, text, bad) {
+    node.textContent = text || '';
+    node.classList.toggle('is-error', !!bad);
   }
 
   function api(path, options) {
@@ -212,13 +714,14 @@
     }
     options.credentials = 'same-origin';
     return fetch(API + path, options).then(function (res) {
-      if (res.status === 401) {
-        showLogin();
-        throw new Error('未登录或登录已过期');
-      }
       var ct = res.headers.get('content-type') || '';
       var body = ct.indexOf('json') >= 0 ? res.json() : res.text();
       return body.then(function (data) {
+        if (res.status === 401) {
+          showLogin();
+          var d401 = data && data.detail;
+          throw new Error(typeof d401 === 'string' ? d401 : '未登录或登录已过期');
+        }
         if (!res.ok) {
           var d = data && data.detail;
           throw new Error(typeof d === 'string' ? d : ('HTTP ' + res.status));
@@ -228,22 +731,26 @@
     });
   }
 
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function fmtTime(ms) {
     if (!ms) return '—';
     var d = new Date(ms);
     if (isNaN(d.getTime())) return '—';
-    var p = function (n) { return n < 10 ? '0' + n : '' + n; };
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
-      ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-
   function fmtSize(bytes) {
     if (!bytes) return '0 B';
     if (bytes < 1024) return bytes + ' B';
     if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
     return (bytes / 1048576).toFixed(1) + ' MB';
   }
-
+  function cell(cls, text, head) {
+    var n = document.createElement('td');
+    if (cls) n.className = cls;
+    n.textContent = text;
+    if (head) n.setAttribute('data-th', head);
+    return n;
+  }
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -252,99 +759,102 @@
   }
 
   function showLogin() {
-    $('panelView').hidden = true;
-    $('loginView').hidden = false;
+    PANEL.forEach(function (id) { $(id).hidden = true; });
+    $(FOOTER).hidden = true;
+    $('login').hidden = false;
+    document.body.dataset.auth = 'out';
     $('p').value = '';
+    say($('loginStatus'), '');
     setTimeout(function () { $('p').focus(); }, 30);
   }
 
   function showPanel() {
-    $('loginView').hidden = true;
-    $('panelView').hidden = false;
+    $('login').hidden = true;
+    PANEL.forEach(function (id) { $(id).hidden = false; });
+    $(FOOTER).hidden = false;
+    document.body.dataset.auth = 'in';
+  }
+
+  function statRow(label, value, mono) {
+    var row = el('div');
+    row.appendChild(el('dt', null, label));
+    row.appendChild(el('dd', mono ? 'mono' : null, value));
+    return row;
   }
 
   function renderOverview(o) {
-    var box = $('overview');
-    box.textContent = '';
-    var cards = [
-      ['账目', o.records + ' 笔'],
-      ['已删除', o.deleted + ' 笔'],
-      ['数据库', fmtSize(o.dbBytes)],
-      ['最近改动', fmtTime(o.lastUpdatedAt)],
-      ['设置更新', fmtTime(o.settingsUpdatedAt)],
-      ['启用 token', o.tokenCount + ' 枚'],
-      ['备份', o.backupCount + ' 份'],
-      ['最新备份', o.latestBackup ? fmtTime(o.latestBackupAt) : '—']
-    ];
-    cards.forEach(function (c) {
-      var d = el('div', 'stat');
-      d.appendChild(el('div', 'k', c[0]));
-      d.appendChild(el('div', 'v', c[1]));
-      box.appendChild(d);
-    });
-    $('verBadge').textContent = 'v' + o.version;
+    var list = $('statList');
+    list.textContent = '';
+    list.appendChild(statRow('账目', o.records + ' 笔'));
+    list.appendChild(statRow('已删除（软删）', o.deleted + ' 笔'));
+    list.appendChild(statRow('数据库大小', fmtSize(o.dbBytes)));
+    list.appendChild(statRow('最近改动', fmtTime(o.lastUpdatedAt)));
+    list.appendChild(statRow('设置更新', fmtTime(o.settingsUpdatedAt)));
+    list.appendChild(statRow('启用 Token', o.tokenCount + ' 枚'));
+    list.appendChild(statRow('备份份数', o.backupCount + ' 份'));
+    list.appendChild(statRow('最新备份', o.latestBackup ? fmtTime(o.latestBackupAt) : '—'));
+    list.appendChild(statRow('服务端版本', 'v' + o.version, true));
     $('pwdWarn').hidden = !o.initialPasswordPending;
   }
+
+  function emptyBox(text) { return el('div', 'empty', text); }
 
   function renderTokens(data) {
     var box = $('tokenTable');
     box.textContent = '';
-    var table = el('table');
+    if (!data.items.length && !(data.bootstrap && data.bootstrap.prefix)) {
+      box.appendChild(emptyBox('还没有设备 Token。用左边的输入框生成一枚，填进 App 的「自建服务器」里。'));
+      return;
+    }
+    var table = el('table', 'tbl');
     var thead = el('thead');
-    var tr = el('tr');
-    ['名称', 'Token', '状态', '最后使用', '创建', ''].forEach(function (h) { tr.appendChild(el('th', null, h)); });
-    thead.appendChild(tr);
+    var hr = el('tr');
+    ['名称', 'Token', '状态', '最后使用', '操作'].forEach(function (h) { hr.appendChild(el('th', null, h)); });
+    thead.appendChild(hr);
     table.appendChild(thead);
     var tbody = el('tbody');
 
     if (data.bootstrap && data.bootstrap.prefix) {
       var b = el('tr');
-      b.appendChild(el('td', null, '内置文件 token'));
-      var td = el('td');
-      td.appendChild(el('code', 'mono', data.bootstrap.prefix + '…'));
-      b.appendChild(td);
+      b.appendChild(cell(null, '内置文件 Token', '名称'));
+      b.appendChild(cell('mono', data.bootstrap.prefix + '…', 'Token'));
       var st = el('td');
+      st.setAttribute('data-th', '状态');
       st.appendChild(el('span', 'tag on', '启用'));
       b.appendChild(st);
-      b.appendChild(el('td', null, '—'));
-      b.appendChild(el('td', null, '引导用'));
-      b.appendChild(el('td', null, '/opt/ledger/token'));
+      b.appendChild(cell('muted', '/opt/ledger/token', '最后使用'));
+      var op = el('td', 'ops');
+      op.appendChild(el('span', 't-small muted', '引导用，只读'));
+      b.appendChild(op);
       tbody.appendChild(b);
-    }
-
-    if (!data.items.length) {
-      var empty = el('div', 'empty', '还没有设备 token，用上面的输入框生成一枚。');
-      box.appendChild(empty);
     }
 
     data.items.forEach(function (t) {
       var r = el('tr');
-      r.appendChild(el('td', null, t.name));
-      var c = el('td');
-      c.appendChild(el('code', 'mono', t.prefix + '…'));
-      r.appendChild(c);
+      r.appendChild(cell(null, t.name, '名称'));
+      r.appendChild(cell('mono', t.prefix + '…', 'Token'));
       var s = el('td');
+      s.setAttribute('data-th', '状态');
       s.appendChild(el('span', t.enabled ? 'tag on' : 'tag off', t.enabled ? '启用' : '停用'));
       r.appendChild(s);
-      r.appendChild(el('td', null, t.lastUsedAt ? fmtTime(t.lastUsedAt) : '从未'));
-      r.appendChild(el('td', null, fmtTime(t.createdAt)));
-
-      var ops = el('td');
-      ops.style.whiteSpace = 'nowrap';
-      var toggle = el('button', 'ghost', t.enabled ? '停用' : '启用');
+      r.appendChild(cell('muted', t.lastUsedAt ? fmtTime(t.lastUsedAt) : '从未', '最后使用'));
+      var ops = el('td', 'ops');
+      var toggle = el('button', 'act', t.enabled ? '停用' : '启用');
+      toggle.type = 'button';
       toggle.onclick = function () {
         toggle.disabled = true;
         api('tokens/' + t.id + '/enabled', { method: 'POST', body: { enabled: !t.enabled } })
-          .then(function () { return loadTokens(); })
-          .then(function () { toast(t.enabled ? '已停用' : '已启用'); })
+          .then(loadTokens)
+          .then(function () { toast(t.enabled ? '已停用，下一次同步会被拒绝' : '已启用'); })
           .catch(function (e) { toast(e.message, true); toggle.disabled = false; });
       };
-      var del = el('button', 'ghost danger', '删除');
+      var del = el('button', 'act act--danger', '删除');
+      del.type = 'button';
       del.onclick = function () {
         if (!confirm('删除后这台设备会立即无法同步，确定？')) return;
         del.disabled = true;
         api('tokens/' + t.id, { method: 'DELETE' })
-          .then(function () { return loadTokens(); })
+          .then(loadTokens)
           .then(function () { toast('已删除'); })
           .catch(function (e) { toast(e.message, true); del.disabled = false; });
       };
@@ -363,35 +873,28 @@
     box.textContent = '';
     $('backupDir').textContent = data.dir;
     if (!data.items.length) {
-      box.appendChild(el('div', 'empty', '还没有备份文件。'));
+      box.appendChild(emptyBox('还没有备份文件。点「立即备份」生成第一份。'));
       return;
     }
-    var table = el('table');
+    var table = el('table', 'tbl');
     var thead = el('thead');
-    var tr = el('tr');
-    ['文件', '大小', '时间', ''].forEach(function (h) { tr.appendChild(el('th', null, h)); });
-    thead.appendChild(tr);
+    var hr = el('tr');
+    ['文件', '大小', '时间', '操作'].forEach(function (h) { hr.appendChild(el('th', null, h)); });
+    thead.appendChild(hr);
     table.appendChild(thead);
     var tbody = el('tbody');
 
     data.items.forEach(function (b) {
       var r = el('tr');
-      r.appendChild(el('td', null, b.name));
-      r.appendChild(el('td', null, fmtSize(b.bytes)));
-      r.appendChild(el('td', null, fmtTime(b.createdAt)));
-      var ops = el('td');
-      ops.style.whiteSpace = 'nowrap';
-      var dl = el('button', 'ghost', '下载');
-      dl.onclick = function () {
-        var url = API + 'backups/' + encodeURIComponent(b.name);
-        var a = document.createElement('a');
-        a.href = url;
-        a.download = b.name;
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-      };
-      var del = el('button', 'ghost danger', '删除');
+      r.appendChild(cell('mono', b.name, '文件'));
+      r.appendChild(cell(null, fmtSize(b.bytes), '大小'));
+      r.appendChild(cell('muted', fmtTime(b.createdAt), '时间'));
+      var ops = el('td', 'ops');
+      var dl = el('a', 'act', '下载');
+      dl.href = API + 'backups/' + encodeURIComponent(b.name);
+      dl.download = b.name;
+      var del = el('button', 'act act--danger', '删除');
+      del.type = 'button';
       del.onclick = function () {
         if (!confirm('删除这份备份？不可恢复。')) return;
         del.disabled = true;
@@ -414,12 +917,11 @@
     return api('overview').then(function (o) { state.overview = o; renderOverview(o); });
   }
   function loadTokens() {
-    return api('tokens').then(function (d) { state.tokens = d; renderTokens(d); });
+    return api('tokens').then(renderTokens);
   }
   function loadBackups() {
-    return api('backups').then(function (d) { state.backups = d; renderBackups(d); });
+    return api('backups').then(renderBackups);
   }
-
   function refreshAll() {
     return Promise.all([loadOverview(), loadTokens(), loadBackups()]);
   }
@@ -427,44 +929,65 @@
   $('loginForm').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var btn = $('loginBtn');
-    $('loginErr').textContent = '';
+    var status = $('loginStatus');
+    var u = $('u').value.trim(), p = $('p').value;
+    var bad = false;
+    [$('u'), $('p')].forEach(function (f, i) {
+      var err = $(f.id + '-err');
+      if (!f.value.trim()) { f.setAttribute('aria-invalid', 'true'); err.hidden = false; bad = true; }
+      else { f.removeAttribute('aria-invalid'); err.hidden = true; }
+    });
+    if (bad) { say(status, '两项都要填。', true); $('u').focus(); return; }
     btn.disabled = true;
-    api('login', { method: 'POST', body: { username: $('u').value.trim(), password: $('p').value } })
+    say(status, '正在登录…');
+    api('login', { method: 'POST', body: { username: u, password: p } })
       .then(function (r) {
         showPanel();
         $('whoami').textContent = r.username;
         return refreshAll();
       })
       .then(function () {
-        if (state.overview && state.overview.initialPasswordPending) {
-          toast('登录成功，请尽快修改初始密码');
-        } else {
-          toast('登录成功');
-        }
+        say(status, '');
+        toast(state.overview && state.overview.initialPasswordPending ? '登录成功，请尽快改掉初始密码' : '登录成功');
+        window.scrollTo(0, 0);
       })
-      .catch(function (e) { $('loginErr').textContent = e.message; })
+      .catch(function (e) { say(status, e.message, true); $('p').select(); })
       .then(function () { btn.disabled = false; });
   });
 
-  $('logoutBtn').addEventListener('click', function () {
+  function logout() {
     api('logout', { method: 'POST' }).catch(function () {}).then(showLogin);
-  });
+  }
+  $('logoutBtn').addEventListener('click', logout);
+  $('logoutBtn2').addEventListener('click', logout);
 
-  $('createTokenBtn').addEventListener('click', function () {
+  $('tokenForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
     var name = $('tokenName').value.trim();
-    if (!name) { toast('先给 token 起个名字', true); $('tokenName').focus(); return; }
+    var status = $('tokenStatus');
+    if (!name) {
+      $('tokenName').setAttribute('aria-invalid', 'true');
+      $('tokenName-err').hidden = false;
+      say(status, '先给这枚 Token 起个名字。', true);
+      $('tokenName').focus();
+      return;
+    }
+    $('tokenName').removeAttribute('aria-invalid');
+    $('tokenName-err').hidden = true;
     var btn = $('createTokenBtn');
     btn.disabled = true;
+    say(status, '正在生成…');
     api('tokens', { method: 'POST', body: { name: name } })
       .then(function (t) {
         $('tokenName').value = '';
         var box = $('newTokenBox');
         box.textContent = '';
         var panel = el('div', 'newtoken');
-        panel.appendChild(el('div', 'hint', '「' + t.name + '」的 token（只显示这一次，保存好）：'));
-        var val = el('div', 'val mono', t.token);
+        panel.appendChild(el('p', 't-small', '「' + t.name + '」的 Token，只显示这一次：'));
+        var val = el('p', 'val', t.token);
         panel.appendChild(val);
-        var copy = el('button', 'primary', '复制');
+        var copy = el('button', 'btn btn--secondary', '复制 Token');
+        copy.type = 'button';
         copy.onclick = function () {
           (navigator.clipboard ? navigator.clipboard.writeText(t.token) : Promise.reject())
             .then(function () { toast('已复制'); })
@@ -481,48 +1004,96 @@
         box.appendChild(panel);
         return Promise.all([loadTokens(), loadOverview()]);
       })
-      .then(function () { toast('token 已生成'); })
-      .catch(function (e) { toast(e.message, true); })
+      .then(function () { say(status, 'Token 已生成。'); toast('Token 已生成'); })
+      .catch(function (e) { say(status, e.message, true); })
       .then(function () { btn.disabled = false; });
   });
 
   $('backupNowBtn').addEventListener('click', function () {
     var btn = $('backupNowBtn');
+    var status = $('backupStatus');
     btn.disabled = true;
     btn.textContent = '备份中…';
+    say(status, '正在做一致性快照…');
     api('backups', { method: 'POST' })
       .then(function (r) {
-        toast('备份完成：' + (r.created || '已存在') + '（' + r.seconds + 's）');
+        say(status, '备份完成：' + (r.created || '已存在') + '（' + r.seconds + ' 秒）');
         return Promise.all([loadBackups(), loadOverview()]);
       })
-      .catch(function (e) { toast(e.message, true); })
+      .catch(function (e) { say(status, e.message, true); })
       .then(function () { btn.disabled = false; btn.textContent = '立即备份'; });
   });
 
   $('pwdForm').addEventListener('submit', function (ev) {
     ev.preventDefault();
     var oldPwd = $('oldPwd').value, n1 = $('newPwd').value, n2 = $('newPwd2').value;
-    if (n1.length < 8) { toast('新密码至少 8 位', true); return; }
-    if (n1 !== n2) { toast('两次输入不一致', true); return; }
+    var status = $('pwdStatus');
+    var fields = [['oldPwd', oldPwd, '填写当前密码。'], ['newPwd', n1, '新密码至少 8 位。'], ['newPwd2', n2, '两次输入要一致。']];
+    var bad = false;
+    fields.forEach(function (f) {
+      var input = $(f[0]), err = $(f[0] + '-err');
+      var ok = !!f[1] && (f[0] !== 'newPwd2' || f[1] === n1);
+      input.setAttribute('aria-invalid', ok ? 'false' : 'true');
+      err.hidden = ok;
+      if (!ok) bad = true;
+    });
+    if (bad) { say(status, '有字段要改。', true); $('oldPwd').focus(); return; }
     var btn = $('pwdBtn');
     btn.disabled = true;
+    say(status, '正在保存…');
     api('password', { method: 'POST', body: { old: oldPwd, new: n1 } })
       .then(function () {
         $('oldPwd').value = ''; $('newPwd').value = ''; $('newPwd2').value = '';
         $('pwdWarn').hidden = true;
+        say(status, '密码已更新。');
         toast('密码已更新');
+        return loadOverview();
       })
-      .catch(function (e) { toast(e.message, true); })
+      .catch(function (e) { say(status, e.message, true); })
       .then(function () { btn.disabled = false; });
   });
 
+  // 当前所在小节：滚动时给导航词加一条下划线
+  var navItems = [].slice.call(document.querySelectorAll('.nav__links .nav__link'));
+  var secs = navItems.map(function (a) { return document.querySelector(a.getAttribute('href')); });
+  function markCurrent() {
+    var y = window.scrollY + window.innerHeight * 0.35, idx = -1;
+    secs.forEach(function (sec, i) { if (sec && !sec.hidden && sec.offsetTop <= y) idx = i; });
+    navItems.forEach(function (a, i) {
+      if (i === idx) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    });
+  }
+  window.addEventListener('scroll', markCurrent, { passive: true });
+  new MutationObserver(markCurrent).observe(document.body, { attributes: true, attributeFilter: ['hidden', 'data-auth'], subtree: true });
+  markCurrent();
+
+  // 手机菜单
+  var nav = document.querySelector('.nav');
+  var toggle = nav.querySelector('.nav__toggle');
+  toggle.addEventListener('click', function () {
+    var open = !nav.classList.contains('is-open');
+    nav.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  nav.addEventListener('click', function (ev) {
+    if (nav.classList.contains('is-open') && ev.target.closest && ev.target.closest('a[href]')) {
+      nav.classList.remove('is-open');
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+  });
+
+  // 启动：已登录就直接进面板
   api('me')
     .then(function (r) {
       $('whoami').textContent = r.username;
       showPanel();
       return refreshAll();
     })
-    .catch(function () { showLogin(); });
+    .catch(function (e) {
+      showLogin();
+      if (e && e.message && e.message.indexOf('HTTP 5') === 0) say($('loginStatus'), '服务端异常：' + e.message, true);
+    });
 })();
 </script>
 </body>

@@ -18,3 +18,13 @@ __pycache__/
 # 系统杂物
 Thumbs.db
 .DS_Store
+Temp/
+# taste-skill 检查状态（waivers.json 保留）
+.taste-skill/build.json
+.taste-skill/build.done.json
+.taste-skill/gate.json
+.taste-skill/gate/
+.taste-skill/gate-blocks.json
+.taste-skill/history.json
+.taste-skill/layout-history.json
+.taste-skill/unarmed.json

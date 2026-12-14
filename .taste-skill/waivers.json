@@ -1,0 +1,7 @@
+[
+  {
+    "check": "moment-none",
+    "target": "(the page)",
+    "reason": "This is an application console (login + admin panel), not a marketing page: the only content is live data, forms and tables that change with the database. A scroll-driven display moment on a dashboard would be decoration over working UI, and the user asked for an app surface."
+  }
+]
