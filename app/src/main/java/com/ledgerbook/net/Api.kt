@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 内置/自建服务器的 REST 客户端（协议见 server/app/main.py）。
+ * 自建服务器的 REST 客户端（协议见 server/app/main.py）。
  * 基于 OkHttp，阻塞调用，必须在 IO 线程执行。
  */
 class RestApi(

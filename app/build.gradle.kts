@@ -12,16 +12,8 @@ android {
         applicationId = "com.ledgerbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 26
-        versionName = "2.2.1"
-
-        // 云端 API（腾讯云 <host>，nginx 443 反代到本机 3011）
-        buildConfigField("String", "API_BASE", "\"https://<host>/api/v1\"")
-        buildConfigField(
-            "String",
-            "API_TOKEN",
-            "\"***REMOVED***\""
-        )
+        versionCode = 27
+        versionName = "2.3.0"
     }
 
     buildTypes {

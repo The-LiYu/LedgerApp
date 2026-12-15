@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.ledgerbook.BuildConfig
 import com.ledgerbook.data.SyncConfig
 import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.data.SyncMode
@@ -49,7 +48,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 同步设置页：选同步方式（内置服务器 / 自建服务器 / WebDAV），填地址与凭据，
+ * 同步设置页：选同步方式（自建服务器 / WebDAV），填地址与凭据，
  * 可以「测试连接」再保存。保存后水位作废并立刻同步一次。
  */
 @Composable
@@ -90,7 +89,6 @@ fun SyncSettingsScreen(
     )
 
     fun validate(cfg: SyncConfig): String? = when (cfg.mode) {
-        SyncMode.BUILTIN -> null
         SyncMode.REST -> when {
             !cfg.restBase.startsWith("http") -> "服务地址要以 http:// 或 https:// 开头"
             cfg.restToken.isEmpty() -> "请填 Token（服务器上的 /opt/ledger/token）"
@@ -128,12 +126,6 @@ fun SyncSettingsScreen(
                         } else {
                             false to "连不上服务器（/health 没回 200）"
                         }
-
-                        SyncMode.BUILTIN -> if (RestApi(BuildConfig.API_BASE, BuildConfig.API_TOKEN).health()) {
-                            true to "连接成功，内置服务器在线"
-                        } else {
-                            false to "连不上内置服务器"
-                        }
                     }
                 } catch (e: Exception) {
                     false to (e.message ?: e.javaClass.simpleName)
@@ -161,21 +153,6 @@ fun SyncSettingsScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = {
-                mode = SyncMode.BUILTIN
-                restBase = BuildConfig.API_BASE
-                restToken = BuildConfig.API_TOKEN
-                davUrl = ""
-                davUser = ""
-                davPass = ""
-                davDir = "LedgerApp"
-                davFile = "ledger.json"
-                insecure = false
-                result = null
-                error = null
-            }) {
-                Text("恢复默认", style = MaterialTheme.typography.labelSmall)
-            }
         }
 
         Column(
@@ -189,12 +166,6 @@ fun SyncSettingsScreen(
                 modifier = Modifier.padding(start = 4.dp, top = 8.dp)
             )
 
-            ModeOption(
-                mode = SyncMode.BUILTIN,
-                selected = mode == SyncMode.BUILTIN,
-                hint = "编译期写好的自建 API，什么都不用填",
-                onClick = { mode = SyncMode.BUILTIN; result = null; error = null }
-            )
             ModeOption(
                 mode = SyncMode.REST,
                 selected = mode == SyncMode.REST,
@@ -223,33 +194,22 @@ fun SyncSettingsScreen(
                     Field("目录", davDir, { davDir = it }, "LedgerApp")
                     Field("文件名", davFile, { davFile = it }, "ledger.json（只要文件名，不用带路径）")
                 }
-
-                SyncMode.BUILTIN -> {
-                    Text(
-                        text = "内置服务器：${BuildConfig.API_BASE}\n想换地址或换成 WebDAV 就选上面另外两项。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp)
-                    )
-                }
             }
 
-            if (mode != SyncMode.BUILTIN) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("允许自签名证书", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "https 证书不被系统信任时（自签证书、内网 IP）才打开；会跳过证书校验。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Switch(checked = insecure, onCheckedChange = { insecure = it })
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("允许自签名证书", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "https 证书不被系统信任时（自签证书、内网 IP）才打开；会跳过证书校验。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Spacer(Modifier.width(8.dp))
+                Switch(checked = insecure, onCheckedChange = { insecure = it })
             }
 
             if (mode == SyncMode.WEBDAV) {

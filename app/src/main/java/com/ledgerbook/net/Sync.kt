@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.ledgerbook.BuildConfig
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.data.SettingsSync
 import com.ledgerbook.data.SyncConfig
@@ -98,7 +97,7 @@ object SyncEngine {
     }
 
     /**
-     * 内置服务器与自建服务器：逐笔推、按水位增量拉。
+     * 自建服务器：逐笔推、按水位增量拉。
      *
      * `fullPush` 为真时（首次配置或换了后端）先把云端整库拉下来合并，再把本地全部账目推上去：
      * 只推「本地改动」的增量会让新后端永远缺历史账目，界面上就会看到「账目只有几笔」。
@@ -189,16 +188,12 @@ object SyncEngine {
     }
 
     private fun apiFor(cfg: SyncConfig): RestApi =
-        if (cfg.mode == SyncMode.BUILTIN) {
-            RestApi(BuildConfig.API_BASE, BuildConfig.API_TOKEN)
-        } else {
-            RestApi(cfg.restBase, cfg.restToken, cfg.insecure)
-        }
+        RestApi(cfg.restBase, cfg.restToken, cfg.insecure)
 
     private enum class SettingsAction { NONE, APPLY, PUSH }
 
     /**
-     * 内置 / 自建服务器上的设置同步：`GET/PUT /settings`，整份 JSON 按 updated_at 后写胜出。
+     * 自建服务器上的设置同步：`GET/PUT /settings`，整份 JSON 按 updated_at 后写胜出。
      * 服务器没有这个接口（老版本）会抛 404，由调用方在设置页提示。
      */
     private fun syncSettingsRest(context: Context, cfg: SyncConfig) {

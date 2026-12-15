@@ -1,24 +1,23 @@
 package com.ledgerbook.data
 
 import android.content.Context
-import com.ledgerbook.BuildConfig
 
-/** 同步方式：内置服务器（编译期写死）/ 自建服务器（同协议、地址与 Token 可改）/ WebDAV。 */
+/** 同步方式：自建服务器（同协议、地址与 Token 可改）/ WebDAV。 */
 enum class SyncMode(val key: String, val label: String) {
-    BUILTIN("builtin", "内置服务器"),
     REST("rest", "自建服务器"),
     WEBDAV("webdav", "WebDAV");
 
     companion object {
-        fun of(key: String?): SyncMode = entries.firstOrNull { it.key == key } ?: BUILTIN
+        /** 老版本存过 "builtin"（内置服务器）的，落到自建服务器，地址需要重新填一次。 */
+        fun of(key: String?): SyncMode = entries.firstOrNull { it.key == key } ?: REST
     }
 }
 
-/** 一份完整的同步配置；内置模式用编译期常量，其余用这里填的值。 */
+/** 一份完整的同步配置；所有地址与凭据都是用户自己填的。 */
 data class SyncConfig(
-    val mode: SyncMode = SyncMode.BUILTIN,
-    val restBase: String = BuildConfig.API_BASE,
-    val restToken: String = BuildConfig.API_TOKEN,
+    val mode: SyncMode = SyncMode.REST,
+    val restBase: String = "",
+    val restToken: String = "",
     val davUrl: String = "",
     val davUser: String = "",
     val davPass: String = "",
@@ -34,7 +33,7 @@ data class SyncConfig(
 
     /** 设置页里的一行摘要。 */
     fun summary(): String = when (mode) {
-        SyncMode.BUILTIN, SyncMode.REST -> {
+        SyncMode.REST -> {
             val host = restBase.substringAfter("://").substringBefore("/")
             if (host.isBlank()) "${mode.label} · 还没填地址" else "${mode.label} · $host"
         }
@@ -45,9 +44,8 @@ data class SyncConfig(
         }
     }
 
-    /** 自配置模式的地址是否填齐（内置模式永远算填齐）。 */
+    /** 地址和凭据是否填齐。 */
     fun configured(): Boolean = when (mode) {
-        SyncMode.BUILTIN -> true
         SyncMode.REST -> restBase.trim().startsWith("http") && restToken.trim().isNotEmpty()
         SyncMode.WEBDAV -> davUrl.trim().startsWith("http") && davUser.trim().isNotEmpty()
     }
@@ -60,8 +58,8 @@ class SyncConfigStore(context: Context) {
 
     fun load(): SyncConfig = SyncConfig(
         mode = SyncMode.of(prefs.getString(KEY_MODE, null)),
-        restBase = prefs.getString(KEY_REST_BASE, null) ?: BuildConfig.API_BASE,
-        restToken = prefs.getString(KEY_REST_TOKEN, null) ?: BuildConfig.API_TOKEN,
+        restBase = prefs.getString(KEY_REST_BASE, "") ?: "",
+        restToken = prefs.getString(KEY_REST_TOKEN, "") ?: "",
         davUrl = prefs.getString(KEY_DAV_URL, "") ?: "",
         davUser = prefs.getString(KEY_DAV_USER, "") ?: "",
         davPass = prefs.getString(KEY_DAV_PASS, "") ?: "",
@@ -84,7 +82,7 @@ class SyncConfigStore(context: Context) {
             .apply()
     }
 
-    /** 清空保存的配置，回到内置服务器。 */
+    /** 清空保存的配置，回到「还没填地址」的初始状态。 */
     fun reset() {
         prefs.edit().clear().apply()
     }

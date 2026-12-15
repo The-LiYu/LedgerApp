@@ -5,7 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 账目的线上格式：内置服务器、自建服务器、WebDAV 快照三处共用同一套字段名，
+ * 账目的线上格式：自建服务器与 WebDAV 快照共用同一套字段名，
  * 换同步方式时数据不需要转换。
  */
 internal fun Tx.toJson(): JSONObject = JSONObject().apply {
