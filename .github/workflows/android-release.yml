@@ -180,6 +180,7 @@ jobs:
             echo "Updating Gitee release ${TAG}..."
             RESP=$("${CURL[@]}" -X PATCH "${BASE}/releases/${RELEASE_ID}" \
               --data-urlencode "access_token=${GITEE_TOKEN}" \
+              --data-urlencode "tag_name=${TAG}" \
               --data-urlencode "name=${REL_NAME}" \
               --data-urlencode "body=${BODY}" \
               --data-urlencode "prerelease=false")
