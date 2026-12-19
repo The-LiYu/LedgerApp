@@ -82,12 +82,12 @@ fun ListScreen(
             )
     ) {
         MonthBar(month, onMonthChange)
+        SummaryRow(totals, carried, modifier = Modifier.padding(horizontal = 16.dp))
         CarryoverBlock(
-            cents = carried,
+            cents = carried + totals.balanceCents,
             month = month,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
         )
-        SummaryRow(totals, carried, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (budget > 0L) {
             BudgetBar(
                 budget = budget,
@@ -262,15 +262,14 @@ private fun SummaryRow(totals: Totals, carried: Long, modifier: Modifier = Modif
             SummaryDivider()
             SummaryCell("收入", totals.incomeCents, Modifier.weight(1f))
             SummaryDivider()
-            // 结余 = 上月结余 + 本月收入 − 本月支出
-            SummaryCell("本月剩余", carried + totals.balanceCents, Modifier.weight(1f))
+            SummaryCell("上月结余", carried, Modifier.weight(1f))
         }
     }
 }
 
 /**
- * 上月结余单独一块，不再挤进上面那三格。
- * 金额取「本月 1 号之前」的累计结余，只做展示，不计入本月收入。
+ * 本月剩余单独一块：上月结余 + 本月收入 − 本月支出。
+ * 上月结余本身在三格汇总里展示，不计入本月收入。
  */
 @Composable
 private fun CarryoverBlock(cents: Long, month: YearMonth, modifier: Modifier = Modifier) {
@@ -285,12 +284,12 @@ private fun CarryoverBlock(cents: Long, month: YearMonth, modifier: Modifier = M
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "上月结余",
+                    "本月剩余",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "${month.minusMonths(1).monthValue}月结转 · 不计入本月收入",
+                    text = "含上月结转",
                     fontSize = 10.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
