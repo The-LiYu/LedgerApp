@@ -1,12 +1,12 @@
 $ErrorActionPreference = "Stop"
 
 # 记账本 APK 构建脚本：复用本机共用的 Android 工具链
-# JDK / Android SDK 在 E:\Env，Gradle 用户目录（依赖缓存与 wrapper）还在 D:\DevEnv\gradle
+# JDK / Android SDK 在 E:\Env，Gradle 用户目录在 E:\Env\Data\Gradle
 $projectRoot = $PSScriptRoot
 
-$jdkHome = "E:\Env\java\jdk21"
-$androidHome = "E:\Env\android\sdk"
-$gradleHome = "D:\DevEnv\gradle"
+$jdkHome = "E:\Env\Languages\Java\jdk-21"
+$androidHome = "E:\Env\SDKs\Android"
+$gradleHome = "E:\Env\Data\Gradle"
 
 foreach ($path in @($jdkHome, $androidHome, $gradleHome)) {
     if (-not (Test-Path $path)) {

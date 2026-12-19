@@ -7,7 +7,7 @@
 | 页面 | 能力 |
 | --- | --- |
 | 记一笔 | 左右滑动切换支出/收入；支出/收入切换、分类九宫格（顺序可自定义）、自绘数字键盘、日期（今天/昨天/任意日）、备注；顶部卡片第一行左右对半：左金额、右备注入口（点击聚焦后在输入法键盘上方填备注，不常驻大输入框），第二行放日期胶囊；空金额时给「上次这个分类记了多少」的一键填入提示；保存后留在本页继续记下一笔 |
-| 账单 | 左右滑动换月份；按月份切换、按天分组、当日小计；顶部三格汇总：支出 / 收入 / 结余（结余 = 上月结余 + 本月收入 − 本月支出），其下单独一块「上月结余」（按本月 1 号之前的累计结余自动算出，不计入本月收入）；设了月预算时显示「还能花多少」进度条（超 80% 变黄、超支变红）；点条目可看详情、编辑、删除（有二次确认）；右上角显示同步状态，点一下可手动同步 |
+| 账单 | 左右滑动换月份；按月份切换、按天分组、当日小计；顶部先单独一块「上月结余」（按本月 1 号之前的累计结余自动算出，不计入本月收入），其下三格汇总：支出 / 收入 / 本月剩余（本月剩余 = 上月结余 + 本月收入 − 本月支出）；设了月预算时显示「还能花多少」进度条（超 80% 变黄、超支变红）；点条目可看详情、编辑、删除（有二次确认）；右上角显示同步状态，点一下可手动同步 |
 | 统计 | 左右滑动换月份；本月结余大卡（含上月结转）+ 收入 / 支出 / 上月结余三格；近 6 个月支出走势柱状图 + 环比上月 + 日均；支出/收入分类占比条形图（按分类色板着色）；点某个分类弹出该分类本月全部账目，可编辑/删除 |
 | 搜索 | 关键词搜分类/备注，全部/支出/收入筛选；点开可编辑、删除 |
 | 设置 | 云端同步状态与手动同步、同步设置（自建服务器 / WebDAV，可测试连接）、月预算、分类管理入口、数据（导出 CSV / 从云端全量重拉）、本地笔数、版本与包名；分类与月预算跟账目一起同步 |
@@ -98,15 +98,15 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 
 ## 构建
 
-工具链是全项目共用的：JDK 21 在 `E:\Env\java\jdk21`，Android SDK 在 `E:\Env\android\sdk`，Gradle 用户目录在 `D:\DevEnv\gradle`。已设好用户级环境变量 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`，新开的终端直接能构建，不用再手动指路径。
+工具链是全项目共用的：JDK 21 在 `E:\Env\Languages\Java\jdk-21`，Android SDK 在 `E:\Env\SDKs\Android`，Gradle 用户目录在 `E:\Env\Data\Gradle`。已设好用户级环境变量 `JAVA_HOME`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`GRADLE_USER_HOME`，新开的终端直接能构建，不用再手动指路径。
 
 ```powershell
 .\build-apk.ps1
 # 手动（脚本已自动设好下列变量，单独执行时需要）：
-#   $env:JAVA_HOME="E:\Env\java\jdk21"
-#   $env:ANDROID_HOME="E:\Env\android\sdk"
-#   $env:ANDROID_SDK_ROOT="E:\Env\android\sdk"
-#   $env:GRADLE_USER_HOME="D:\DevEnv\gradle"
+#   $env:JAVA_HOME="E:\Env\Languages\Java\jdk-21"
+#   $env:ANDROID_HOME="E:\Env\SDKs\Android"
+#   $env:ANDROID_SDK_ROOT="E:\Env\SDKs\Android"
+#   $env:GRADLE_USER_HOME="E:\Env\Data\Gradle"
 #   .\gradlew.bat --no-daemon assembleDebug
 ```
 
@@ -209,6 +209,7 @@ sudo systemctl start ledger-api
 页面是单文件 `server/app/admin/index.html`，原生 JS，没有构建步骤，改完直接覆盖 `/opt/ledger/app/admin/index.html` 刷新即可。部署位置和进程相关命令见上一节。
 ## 更新日志
 
+- **2.3.1**：账单页把「上月结余」块移到三格汇总上方，三格里的「结余」改名「本月剩余」（口径不变，仍含上月结转）。
 - **2.3.0**：同步方式里去掉「内置服务器」——它把地址和 Token 写死在编译期（腾讯云那台），现在只剩「自建服务器 / WebDAV」两种；`BuildConfig.API_BASE` / `API_TOKEN`、`res/raw/ledger_cert.pem`，以及 `network_security_config.xml` 里对那个 IP 的固定信任一并删除，地址与凭据全部由用户在设置页自己填。老版本存过 `builtin` 的配置自动落到自建服务器，需要重新填一次地址和 Token（本地账目与设置不受影响）。
 - **2.2.1**：换同步后端（含第一次配置）后，历史账目不再漏传——原来只推「本地改过」的行，新后端只会收到配置之后新记的几笔，管理台上就显示「账目只有 5 笔」。现在换目标（水位作废）时先整库拉一遍合并、再把本地全部账目推上去，之后照旧走增量；「保存并同步」同样触发这次全量对齐。
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。
