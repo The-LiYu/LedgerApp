@@ -1,6 +1,30 @@
 # 记账本（LedgerApp）
 
+[![CI](https://github.com/The-LiYu/LedgerApp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/The-LiYu/LedgerApp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/The-LiYu/LedgerApp)](https://github.com/The-LiYu/LedgerApp/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#下载安装)
+
 原生 Android 记账 App：Kotlin + Jetpack Compose + Material 3，本地 SQLite 优先，联网时与自建云端 API 双向增量同步。
+
+- [下载安装](#下载安装)
+- [功能](#功能)
+- [截图](#截图)
+- [数据与同步](#数据与同步)
+- [目录](#目录)
+- [构建](#构建)
+- [部署示例（自建服务器）](#部署示例自建服务器)
+- [管理台（/admin）](#管理台admin)
+- [贡献](#贡献)
+- [开源许可](#开源许可)
+- [更新日志](#更新日志)
+
+## 下载安装
+
+- 从 [Releases](https://github.com/The-LiYu/LedgerApp/releases/latest) 下载最新 APK（文件名为 `LedgerApp-v<版本号>.apk`）。
+- 支持 Android 8.0（API 26）及以上；需要开启「允许安装未知来源应用」。
+- 当前 APK 为 **debug 签名**，仅适合自用或测试；长期分发请自行用正式 keystore 重新签名。
+- 升级安装会保留本地账目与设置；覆盖安装需要与旧包使用同一签名。
 
 ## 功能
 
@@ -14,6 +38,17 @@
 
 底部导航：账单 · 统计 · 记一笔（中间大圆）· 搜索 · 设置，整条 58dp，中间按钮 56dp。
 
+## 截图
+
+> 截图待补充：把图片放到 `docs/screenshots/` 后，替换下表中的占位。
+
+| 记一笔 | 账单 | 统计 |
+| --- | --- | --- |
+| 待补充 | 待补充 | 待补充 |
+
+| 搜索 | 设置 | 同步设置 |
+| --- | --- | --- |
+| 待补充 | 待补充 | 待补充 |
 
 ## 数据与同步
 
@@ -207,6 +242,15 @@ sudo systemctl start ledger-api
 | GET/DELETE | `/admin/api/backups/{name}` | 下载 / 删除（文件名白名单校验，禁止路径穿越） |
 
 页面是单文件 `server/app/admin/index.html`，原生 JS，没有构建步骤，改完直接覆盖 `/opt/ledger/app/admin/index.html` 刷新即可。部署位置和进程相关命令见上一节。
+
+## 贡献
+
+欢迎提 Issue 和 Pull Request。开发环境、提交规范与 PR 流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
+
+## 开源许可
+
+本项目以 [MIT License](LICENSE) 开源。
+
 ## 更新日志
 
 - **2.3.2**：修正账单页汇总布局——顶部三格为支出 / 收入 / 上月结余，下方卡片为「本月剩余」（上月结余 + 本月收入 − 本月支出），不再交换整块位置。
