@@ -82,12 +82,12 @@ fun ListScreen(
             )
     ) {
         MonthBar(month, onMonthChange)
-        SummaryRow(totals, carried, modifier = Modifier.padding(horizontal = 16.dp))
         CarryoverBlock(
             cents = carried,
             month = month,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp)
         )
+        SummaryRow(totals, carried, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         if (budget > 0L) {
             BudgetBar(
                 budget = budget,
@@ -263,7 +263,7 @@ private fun SummaryRow(totals: Totals, carried: Long, modifier: Modifier = Modif
             SummaryCell("收入", totals.incomeCents, Modifier.weight(1f))
             SummaryDivider()
             // 结余 = 上月结余 + 本月收入 − 本月支出
-            SummaryCell("结余", carried + totals.balanceCents, Modifier.weight(1f))
+            SummaryCell("本月剩余", carried + totals.balanceCents, Modifier.weight(1f))
         }
     }
 }
