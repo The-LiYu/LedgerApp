@@ -81,3 +81,56 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: dist/*.apk
           generate_release_notes: true
+
+      - name: Mirror release to Gitee
+        env:
+          GITEE_USERNAME: ${{ secrets.GITEE_USERNAME }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN:-}" ]; then
+            echo "::notice::未配置 GITEE_TOKEN Secret，跳过 Gitee Release 同步"
+            exit 0
+          fi
+          OWNER="${GITEE_USERNAME:-The_Liyu}"
+          REPO="ledger-app"
+          BASE="https://gitee.com/api/v5/repos/${OWNER}/${REPO}"
+          REMOTE="https://${OWNER}:${GITEE_TOKEN}@gitee.com/${OWNER}/${REPO}.git"
+          ASSET="LedgerApp-${TAG}.apk"
+
+          # 先确保 tag 在 Gitee 存在，再创建/复用 Release
+          git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
+          git push --force "$REMOTE" "refs/tags/${TAG}:refs/tags/${TAG}"
+
+          RELEASE_ID=$(curl -sS "${BASE}/releases/tags/${TAG}" | jq -r '.id // empty')
+          if [ -z "$RELEASE_ID" ]; then
+            BODY=$(curl -sS -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" \
+              | jq -r '.body // ""')
+            [ -z "$BODY" ] && BODY="Automated release ${TAG}"
+            RESP=$(curl -sS -X POST "${BASE}/releases" \
+              --data-urlencode "access_token=${GITEE_TOKEN}" \
+              --data-urlencode "tag_name=${TAG}" \
+              --data-urlencode "name=${TAG}" \
+              --data-urlencode "body=${BODY}" \
+              --data-urlencode "prerelease=false" \
+              --data-urlencode "target_commitish=$(git rev-parse HEAD)")
+            RELEASE_ID=$(echo "$RESP" | jq -r '.id // empty')
+            if [ -z "$RELEASE_ID" ]; then
+              echo "创建 Gitee Release 失败：$RESP" >&2
+              exit 1
+            fi
+          fi
+
+          ATTACHMENTS=$(curl -sS "${BASE}/releases/${RELEASE_ID}/attach_files?access_token=${GITEE_TOKEN}&per_page=100")
+          if echo "$ATTACHMENTS" | jq -e --arg n "$ASSET" '.[]? | select(.name == $n)' >/dev/null 2>&1; then
+            echo "Gitee Release 已有 ${ASSET}，跳过上传"
+          else
+            RESP=$(curl -sS -X POST "${BASE}/releases/${RELEASE_ID}/attach_files" \
+              -F "access_token=${GITEE_TOKEN}" \
+              -F "file=@dist/${ASSET}")
+            echo "$RESP" | jq -e '.id' >/dev/null || { echo "上传 Gitee 附件失败：$RESP" >&2; exit 1; }
+          fi
