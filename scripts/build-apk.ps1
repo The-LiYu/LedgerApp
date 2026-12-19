@@ -2,7 +2,7 @@ $ErrorActionPreference = "Stop"
 
 # 记账本 APK 构建脚本：复用本机共用的 Android 工具链
 # JDK / Android SDK 在 E:\Env，Gradle 用户目录在 E:\Env\Data\Gradle
-$projectRoot = $PSScriptRoot
+$projectRoot = Split-Path -Parent $PSScriptRoot
 
 $jdkHome = "E:\Env\Languages\Java\jdk-21"
 $androidHome = "E:\Env\SDKs\Android"

@@ -14,7 +14,7 @@
 
 ## 使用提醒
 
-- Release 工作流发布的 APK 使用固定 release keystore 签名；本地 `build-apk.ps1` 打的仍是 debug 签名包，仅供自用或测试。请核对下载来源与签名后再安装。
+- Release 工作流发布的 APK 使用固定 release keystore 签名；本地 `scripts/build-apk.ps1` 打的仍是 debug 签名包，仅供自用或测试。请核对下载来源与签名后再安装。
 - 同步服务器的 Token、管理员密码和 WebDAV 应用密码只保存在本机应用私有配置中，不进系统备份；应用禁止明文 HTTP，请使用 HTTPS 同步。
 - 自建服务器请使用 HTTPS；如使用自签名证书，确认来源可靠后再打开「允许自签名证书」。
 - 不要把真实的服务器地址、Token、密码、账目数据库或备份文件提交到仓库、Issue 或 PR 中。

@@ -18,7 +18,7 @@
 ./gradlew --no-daemon assembleDebug
 
 # Windows
-.\build-apk.ps1
+.\scripts\build-apk.ps1
 ```
 
 生成的 debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
