@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <!--
-      自建服务器 / WebDAV 的地址是用户运行时填的，静态配置里列不出来，
-      所以放开明文 http（家里 NAS、局域网 Alist 常见）并信任系统 CA；
+      只允许 HTTPS：自建服务器 / WebDAV 的地址由用户运行时填写，
+      明文 http 会让 Token 与 WebDAV 密码裸奔，因此全局禁止。
       需要自签名的 https 在「同步设置」里另有开关。
     -->
-    <base-config cleartextTrafficPermitted="true">
+    <base-config cleartextTrafficPermitted="false">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

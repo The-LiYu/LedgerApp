@@ -10,6 +10,7 @@ Group=ledger
 WorkingDirectory=/opt/ledger
 Environment=LEDGER_DB=/opt/ledger/data/ledger.db
 Environment=LEDGER_TOKEN_FILE=/opt/ledger/token
+Environment=LEDGER_TRUST_PROXY=1
 Environment=PYTHONUNBUFFERED=1
 # 绑在 docker 网桥网关地址上：容器里的 nginx 能访问，公网进不来（NSG 只开 22/443）
 ExecStart=/opt/ledger/.venv/bin/uvicorn app.main:app --host 172.18.0.1 --port 3011 --workers 1

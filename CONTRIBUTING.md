@@ -23,6 +23,15 @@
 
 生成的 debug APK 位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
+提交前建议跑一遍与 CI 相同的检查：
+
+```bash
+./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+python3 -m unittest discover -s server/tests -v
+```
+
+服务端测试需要 `server/requirements.txt` 里的依赖和 `httpx`。
+
 ## 提交 Pull Request
 
 1. 从 `main` 开分支开发，一次 PR 只做一件事。

@@ -23,7 +23,7 @@
 
 - 从 [Releases](https://github.com/The-LiYu/LedgerApp/releases/latest) 下载最新 APK（文件名为 `LedgerApp-v<版本号>.apk`）。
 - 支持 Android 8.0（API 26）及以上；需要开启「允许安装未知来源应用」。
-- 当前 APK 为 **debug 签名**，仅适合自用或测试；长期分发请自行用正式 keystore 重新签名。
+- 新版本由 Release 工作流使用固定 release keystore 签名（v2.3.2 及更早版本为 debug 签名）；新签名首个版本需先卸载旧版才能安装。
 - 升级安装会保留本地账目与设置；覆盖安装需要与旧包使用同一签名。
 
 ## 功能
@@ -86,7 +86,7 @@ WebDAV 只有一个文件（默认 `ledger.json`，目录由「目录」字段�
 
 安全边界：
 
-- 同步后端地址运行时才知道，静态配置里列不出来，所以基础配置放开了明文 http（家里 NAS / 局域网 WebDAV 常见），https 走系统 CA；不再对内嵌证书做任何固定信任。
+- 全局禁止明文 HTTP（`cleartextTrafficPermitted="false"`），同步地址必须使用 HTTPS；不再对内嵌证书做任何固定信任。
 - 自签名 https 要单独打开「允许自签名证书」开关；它只影响那一台自配置后端。
 - WebDAV 账号密码明文存在本机应用私有目录的 SharedPreferences（`ledger_sync_config`），已用 `res/xml/backup_rules.xml`、`data_extraction_rules.xml` 排除出系统备份与换机迁移。
 
@@ -127,7 +127,7 @@ app/src/main/java/com/ledgerbook/
   data/CategoryStore.kt  分类存储（名字/图标/顺序/隐藏名单，SharedPreferences）
   ui/CategoryIcons.kt    图标库与常用分类建议
   ui/CategoryManageScreen.kt  分类管理页（新建/图标/排序/删除，含预置分类）
-res/xml/network_security_config.xml  基础配置放开明文 http，https 走系统 CA
+res/xml/network_security_config.xml  禁止明文 http，https 走系统 CA
 res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/迁移
 ```
 
@@ -145,11 +145,28 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 #   .\gradlew.bat --no-daemon assembleDebug
 ```
 
-产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-1.10.0.apk`。
+产物：`app\build\outputs\apk\debug\app-debug.apk`，另复制一份到 `dist\记账本-<版本号>.apk`。
+
+### 正式签名（CI 发布用）
+
+打 tag 时 Release 工作流执行 `assembleRelease`，用 GitHub Secrets 里的固定 keystore 签名：
+
+| Secret | 说明 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | keystore 文件的 base64（单行） |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | key 别名（本项目为 `ledger`） |
+| `ANDROID_KEY_PASSWORD` | key 密码 |
+
+本地打 release 包时可设置同名环境变量 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后执行 `./gradlew --no-daemon assembleRelease`；未设置时 release 配置不带签名，本地 `assembleDebug` 不受影响。
+
+> 用新签名密钥发布的第一个版本无法覆盖安装旧的 debug 签名包，需要先卸载旧版；之后同一把密钥签名的版本可以正常升级。
 
 ## 说明
 
-- 仍是 **debug 签名**，装手机自用没问题；长期分发要换正式 keystore。
+- 发布版使用固定 release keystore 签名；本地 `build-apk.ps1` 打的仍是 debug 签名包。
+- 同步只允许 HTTPS：明文 HTTP 已被 `network_security_config.xml` 全局禁止；自签名 HTTPS 可在「同步设置」里打开「允许自签名证书」。
+- 本地 SQLite 数据库与服务器备份文件均未加密（依赖设备锁屏与服务器文件权限保护）；服务器备份下载只对管理员开放。
 - 唯一的第三方运行依赖是 OkHttp（androidx 之外只有它）：WebDAV 要用 MKCOL 等自定义方法，Android 自带的 `HttpURLConnection` 只认七种标准方法。
 - minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
@@ -170,7 +187,7 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 | 数据 | `/opt/ledger/data/ledger.db`（SQLite） |
 | 代码 | `/opt/ledger/app/main.py`，虚拟环境 `/opt/ledger/.venv` |
 
-端口只对公网开放 22 / 443，443 交给 nginx 容器做反向代理，把 `/ledger/` 路径转发到 uvicorn。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。
+端口只对公网开放 22 / 443，443 交给 nginx 容器做反向代理，把 `/ledger/` 路径转发到 uvicorn。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。部署在反向代理后面时设置 `LEDGER_TRUST_PROXY=1`，登录限速才会按 `X-Forwarded-For` 的客户端 IP 计算；直连时保持默认 `0`，避免伪造请求头绕过限速。
 
 ```bash
 # 排查
@@ -218,7 +235,7 @@ sudo systemctl start ledger-api
 
 - 地址：`https://<你的域名>/ledger/admin`
 - 初始密码在服务器 `/opt/ledger/admin-initial-password`（600 权限）。登录后到页面底部「修改密码」改成自己的，改完这个文件会自动删掉，页面顶部提醒同时消失。
-- 会话：HMAC-SHA256 签名的 cookie（12 小时过期，HttpOnly + SameSite=Lax），带 cookie 的写操作还会校验同源；登录失败 5 次锁 5 分钟（按 IP）。
+- 会话：HMAC-SHA256 签名的 cookie（12 小时过期，HttpOnly + SameSite=Lax），带 cookie 的写操作还会校验同源；改密码后旧会话立即失效；登录失败 5 次锁 5 分钟（按 IP，反代后需设 `LEDGER_TRUST_PROXY=1`）。
 - 密码存储：PBKDF2-HMAC-SHA256，20 万轮，随机 salt，不存明文。
 
 能做的事：

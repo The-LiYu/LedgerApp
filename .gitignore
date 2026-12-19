@@ -28,3 +28,6 @@ Temp/
 .taste-skill/history.json
 .taste-skill/layout-history.json
 .taste-skill/unarmed.json
+
+# 本地签名密钥，不进仓库
+signing/

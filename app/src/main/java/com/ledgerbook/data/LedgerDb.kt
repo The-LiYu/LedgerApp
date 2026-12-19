@@ -246,32 +246,36 @@ class LedgerRepo(private val helper: LedgerDb) {
         val db = helper.writableDatabase
         remote.forEach { r ->
             val local = findByUuid(r.uuid)
-            if (local == null) {
-                val cv = ContentValues().apply {
-                    put("uuid", r.uuid)
-                    put("type", r.type)
-                    put("amount", r.amountCents)
-                    put("category", r.category)
-                    put("note", r.note)
-                    put("day", r.day)
-                    put("created_at", r.createdAt)
-                    put("updated_at", r.updatedAt)
-                    put("deleted", r.deleted)
-                    put("dirty", 0)
+            when (decideRemoteMerge(local, r)) {
+                MergeAction.INSERT -> {
+                    val cv = ContentValues().apply {
+                        put("uuid", r.uuid)
+                        put("type", r.type)
+                        put("amount", r.amountCents)
+                        put("category", r.category)
+                        put("note", r.note)
+                        put("day", r.day)
+                        put("created_at", r.createdAt)
+                        put("updated_at", r.updatedAt)
+                        put("deleted", r.deleted)
+                        put("dirty", 0)
+                    }
+                    db.insert("tx", null, cv)
                 }
-                db.insert("tx", null, cv)
-            } else if (local.dirty == 0 && r.updatedAt > local.updatedAt) {
-                val cv = ContentValues().apply {
-                    put("type", r.type)
-                    put("amount", r.amountCents)
-                    put("category", r.category)
-                    put("note", r.note)
-                    put("day", r.day)
-                    put("created_at", r.createdAt)
-                    put("updated_at", r.updatedAt)
-                    put("deleted", r.deleted)
+                MergeAction.UPDATE -> {
+                    val cv = ContentValues().apply {
+                        put("type", r.type)
+                        put("amount", r.amountCents)
+                        put("category", r.category)
+                        put("note", r.note)
+                        put("day", r.day)
+                        put("created_at", r.createdAt)
+                        put("updated_at", r.updatedAt)
+                        put("deleted", r.deleted)
+                    }
+                    db.update("tx", cv, "uuid=?", arrayOf(r.uuid))
                 }
-                db.update("tx", cv, "uuid=?", arrayOf(r.uuid))
+                MergeAction.SKIP -> Unit
             }
         }
     }

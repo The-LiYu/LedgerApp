@@ -39,6 +39,10 @@ COOKIE_NAME = "ledger_admin"
 SESSION_HOURS = 12
 PBKDF2_ITERS = 200_000
 BACKUP_RE = re.compile(r"^ledger-\d{8}-\d{6}\.db\.gz$")
+LOGIN_WINDOW = 300
+LOGIN_MAX_FAILS = 5
+# 只有部署在可信反向代理后面时才信任 X-Forwarded-For；直连时用连接地址
+TRUST_PROXY = os.environ.get("LEDGER_TRUST_PROXY", "0") == "1"
 LOGIN_FAILS: dict[str, list[float]] = {}
 
 
@@ -73,12 +77,13 @@ def init_db() -> None:
                 updated_at INTEGER NOT NULL
             );
 
-            -- 管理员账号（目前只有 admin 一个）
+            -- 管理员账号（目前只有 admin 一个）；session_version 改密码时递增，让旧 cookie 失效
             CREATE TABLE IF NOT EXISTS admin (
-                username   TEXT PRIMARY KEY,
-                pass_hash  TEXT NOT NULL,
-                salt       TEXT NOT NULL,
-                updated_at INTEGER NOT NULL
+                username        TEXT PRIMARY KEY,
+                pass_hash       TEXT NOT NULL,
+                salt            TEXT NOT NULL,
+                updated_at      INTEGER NOT NULL,
+                session_version INTEGER NOT NULL DEFAULT 1
             );
 
             -- 设备 token，可多枚，可单独停用
@@ -92,6 +97,11 @@ def init_db() -> None:
             );
             """
         )
+        admin_cols = {row[1] for row in conn.execute("PRAGMA table_info(admin)")}
+        if "session_version" not in admin_cols:
+            conn.execute(
+                "ALTER TABLE admin ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1"
+            )
         conn.commit()
 
 
@@ -140,13 +150,13 @@ def sign(raw: str) -> str:
     return hmac.new(admin_key(), raw.encode(), hashlib.sha256).hexdigest()
 
 
-def make_session(username: str) -> str:
-    raw = f"{username}|{int(time.time()) + SESSION_HOURS * 3600}"
+def make_session(username: str, session_version: int = 1) -> str:
+    raw = f"{username}|{session_version}|{int(time.time()) + SESSION_HOURS * 3600}"
     b64 = base64.urlsafe_b64encode(raw.encode()).decode().rstrip("=")
     return f"{b64}.{sign(raw)}"
 
 
-def parse_session(value: Optional[str]) -> Optional[str]:
+def parse_session(value: Optional[str]) -> Optional[tuple[str, int]]:
     if not value or "." not in value:
         return None
     b64, sig = value.rsplit(".", 1)
@@ -156,21 +166,42 @@ def parse_session(value: Optional[str]) -> Optional[str]:
         return None
     if not hmac.compare_digest(sig, sign(raw)):
         return None
-    username, _, exp = raw.partition("|")
-    if not exp.isdigit() or int(exp) < time.time():
+    username, sep1, rest = raw.partition("|")
+    version_s, sep2, exp = rest.partition("|")
+    if not sep1 or not sep2 or not version_s.isdigit() or not exp.isdigit():
         return None
-    return username or None
+    if int(exp) < time.time():
+        return None
+    return (username, int(version_s)) if username else None
 
 
 def require_admin(request: Request) -> str:
-    username = parse_session(request.cookies.get(COOKIE_NAME))
-    if not username:
+    parsed = parse_session(request.cookies.get(COOKIE_NAME))
+    if not parsed:
         raise HTTPException(status_code=401, detail="请先登录")
+    username, session_version = parsed
     with sqlite3.connect(DB_PATH) as conn:
-        exists = conn.execute("SELECT 1 FROM admin WHERE username=?", (username,)).fetchone()
-    if not exists:
+        row = conn.execute(
+            "SELECT session_version FROM admin WHERE username=?", (username,)
+        ).fetchone()
+    if row is None:
         raise HTTPException(status_code=401, detail="账号不存在")
+    if row[0] != session_version:
+        raise HTTPException(status_code=401, detail="登录已失效，请重新登录")
     return username
+
+
+def set_session_cookie(request: Request, response: Response, username: str, version: int) -> None:
+    secure = request.headers.get("x-forwarded-proto", "").lower() == "https"
+    response.set_cookie(
+        COOKIE_NAME,
+        make_session(username, version),
+        max_age=SESSION_HOURS * 3600,
+        httponly=True,
+        secure=secure,
+        samesite="lax",
+        path="/",
+    )
 
 
 def guard_origin(request: Request) -> None:
@@ -423,15 +454,27 @@ class EnabledIn(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return (fwd.split(",")[0].strip() if fwd else "") or (request.client.host if request.client else "?")
+    if TRUST_PROXY:
+        fwd = request.headers.get("x-forwarded-for", "")
+        if fwd:
+            return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "?"
+
+
+def _prune_login_fails(now: float) -> None:
+    for ip in list(LOGIN_FAILS):
+        hits = [t for t in LOGIN_FAILS[ip] if now - t < LOGIN_WINDOW]
+        if hits:
+            LOGIN_FAILS[ip] = hits
+        else:
+            del LOGIN_FAILS[ip]
 
 
 def _check_login_rate(ip: str) -> None:
     now = time.time()
-    hits = [t for t in LOGIN_FAILS.get(ip, []) if now - t < 300]
-    LOGIN_FAILS[ip] = hits
-    if len(hits) >= 5:
+    _prune_login_fails(now)
+    hits = LOGIN_FAILS.get(ip, [])
+    if len(hits) >= LOGIN_MAX_FAILS:
         raise HTTPException(status_code=429, detail="密码错误次数过多，请 5 分钟后再试")
 
 
@@ -455,22 +498,14 @@ def admin_login(payload: LoginIn, request: Request, response: Response) -> dict[
     _check_login_rate(ip)
     with sqlite3.connect(DB_PATH) as conn:
         row = conn.execute(
-            "SELECT pass_hash, salt FROM admin WHERE username=?", (payload.username,)
+            "SELECT pass_hash, salt, session_version FROM admin WHERE username=?",
+            (payload.username,),
         ).fetchone()
     if row is None or not verify_password(payload.password, row[1], row[0]):
         LOGIN_FAILS.setdefault(ip, []).append(time.time())
         raise HTTPException(status_code=401, detail="用户名或密码不对")
     LOGIN_FAILS.pop(ip, None)
-    secure = request.headers.get("x-forwarded-proto", "").lower() == "https"
-    response.set_cookie(
-        COOKIE_NAME,
-        make_session(payload.username),
-        max_age=SESSION_HOURS * 3600,
-        httponly=True,
-        secure=secure,
-        samesite="lax",
-        path="/",
-    )
+    set_session_cookie(request, response, payload.username, row[2])
     if INITIAL_PW_FILE.exists():
         return {"username": payload.username, "initialPasswordPending": True}
     return {"username": payload.username, "initialPasswordPending": False}
@@ -484,23 +519,27 @@ def admin_logout(request: Request, response: Response) -> dict[str, Any]:
 
 
 @app.post("/admin/api/password")
-def admin_password(payload: PasswordIn, request: Request) -> dict[str, Any]:
+def admin_password(payload: PasswordIn, request: Request, response: Response) -> dict[str, Any]:
     guard_origin(request)
     username = require_admin(request)
     with sqlite3.connect(DB_PATH) as conn:
         row = conn.execute(
-            "SELECT pass_hash, salt FROM admin WHERE username=?", (username,)
+            "SELECT pass_hash, salt, session_version FROM admin WHERE username=?", (username,)
         ).fetchone()
         if row is None or not verify_password(payload.old, row[1], row[0]):
             raise HTTPException(status_code=403, detail="原密码不对")
         salt = secrets.token_hex(16)
+        new_version = row[2] + 1
         conn.execute(
-            "UPDATE admin SET pass_hash=?, salt=?, updated_at=? WHERE username=?",
-            (hash_password(payload.new, salt), salt, int(time.time()), username),
+            "UPDATE admin SET pass_hash=?, salt=?, updated_at=?, session_version=? "
+            "WHERE username=?",
+            (hash_password(payload.new, salt), salt, int(time.time()), new_version, username),
         )
         conn.commit()
     if INITIAL_PW_FILE.exists():
         INITIAL_PW_FILE.unlink(missing_ok=True)
+    # 旧 cookie 全部失效，当前会话换发新 cookie，免得改完就被踢下线
+    set_session_cookie(request, response, username, new_version)
     return {"ok": True}
 
 
