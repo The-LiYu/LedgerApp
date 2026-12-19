@@ -75,12 +75,48 @@ jobs:
           mkdir -p dist
           cp app/build/outputs/apk/release/app-release.apk "dist/LedgerApp-$TAG.apk"
 
+      - name: Prepare release notes
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if [ -f docs/CHANGELOG.md ]; then CHANGELOG=docs/CHANGELOG.md; else CHANGELOG=README.md; fi
+          ENTRY=$(sed -n "s/^- \*\*${VERSION}\*\*[：:] *//p" "$CHANGELOG" | head -n 1)
+          [ -z "$ENTRY" ] && ENTRY="详见完整更新日志。"
+          SHA256=$(sha256sum "dist/LedgerApp-${TAG}.apk" | awk '{print $1}')
+          cat > release-body.md <<EOF
+          ## 记账本 ${TAG}
+
+          ### 更新内容
+
+          - ${ENTRY}
+
+          ### 安装信息
+
+          | 项 | 值 |
+          | --- | --- |
+          | 安装包 | \`LedgerApp-${TAG}.apk\` |
+          | SHA-256 | \`${SHA256}\` |
+          | 系统要求 | Android 8.0（API 26）及以上 |
+          | 签名 | 固定 release keystore（v2.3.2 及更早版本为 debug 签名） |
+
+          > 新签名首个版本需先卸载旧版再安装；之后同一签名可直接覆盖升级。
+
+          ### 完整更新日志
+
+          https://github.com/The-LiYu/LedgerApp/blob/main/docs/CHANGELOG.md
+          EOF
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
+          name: 记账本 ${{ inputs.tag || github.ref_name }}
+          body_path: release-body.md
           files: dist/*.apk
-          generate_release_notes: true
+          overwrite_files: true
+          generate_release_notes: false
 
       - name: Mirror release to Gitee
         env:
@@ -114,20 +150,24 @@ jobs:
           git fetch --force origin "refs/tags/${TAG}:refs/tags/${TAG}"
           git push --force "$REMOTE" "refs/tags/${TAG}:refs/tags/${TAG}"
 
+          echo "Fetching GitHub release notes for ${TAG}..."
+          GH_RELEASE=$(curl -sS -4 --connect-timeout 15 --max-time 60 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}")
+          BODY=$(echo "$GH_RELEASE" | jq -r '.body // ""')
+          REL_NAME=$(echo "$GH_RELEASE" | jq -r '.name // empty')
+          [ -z "$REL_NAME" ] && REL_NAME="记账本 ${TAG}"
+          [ -z "$BODY" ] && BODY="Automated release ${TAG}"
+
           echo "Looking up Gitee release ${TAG}..."
           RELEASE_ID=$("${CURL[@]}" "${BASE}/releases/tags/${TAG}?access_token=${GITEE_TOKEN}" | jq -r '.id // empty')
           if [ -z "$RELEASE_ID" ]; then
             echo "Creating Gitee release ${TAG}..."
-            BODY=$(curl -sS -4 --connect-timeout 15 --max-time 60 \
-              -H "Authorization: Bearer ${GH_TOKEN}" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" \
-              | jq -r '.body // ""')
-            [ -z "$BODY" ] && BODY="Automated release ${TAG}"
             RESP=$("${CURL[@]}" -X POST "${BASE}/releases" \
               --data-urlencode "access_token=${GITEE_TOKEN}" \
               --data-urlencode "tag_name=${TAG}" \
-              --data-urlencode "name=${TAG}" \
+              --data-urlencode "name=${REL_NAME}" \
               --data-urlencode "body=${BODY}" \
               --data-urlencode "prerelease=false" \
               --data-urlencode "target_commitish=$(git rev-parse HEAD)")
@@ -136,6 +176,14 @@ jobs:
               echo "创建 Gitee Release 失败：$RESP" >&2
               exit 1
             fi
+          else
+            echo "Updating Gitee release ${TAG}..."
+            RESP=$("${CURL[@]}" -X PATCH "${BASE}/releases/${RELEASE_ID}" \
+              --data-urlencode "access_token=${GITEE_TOKEN}" \
+              --data-urlencode "name=${REL_NAME}" \
+              --data-urlencode "body=${BODY}" \
+              --data-urlencode "prerelease=false")
+            echo "$RESP" | jq -e '.id' >/dev/null || { echo "更新 Gitee Release 失败：$RESP" >&2; exit 1; }
           fi
 
           echo "Uploading ${ASSET} to Gitee release ${RELEASE_ID}..."
