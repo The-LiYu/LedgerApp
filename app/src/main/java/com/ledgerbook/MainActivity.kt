@@ -91,9 +91,11 @@ fun AppRoot() {
         syncNow()
     }
 
-    // 启动时静默检查 GitHub 最新 Release；有新版就自动下载，下完弹安装确认
+    // 启动时静默检查 GitHub 最新 Release；有新版就自动下载，下完弹安装确认（可在设置里关闭）
     LaunchedEffect(Unit) {
-        UpdateManager.checkAndDownload(context)
+        if (UpdateManager.autoCheckEnabled(context)) {
+            UpdateManager.checkAndDownload(context)
+        }
     }
 
     // 系统输入法弹出时收起底部导航（本来也被键盘挡住），把空间留给「记一笔」的备注框

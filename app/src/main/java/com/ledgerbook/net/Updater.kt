@@ -47,6 +47,21 @@ object UpdateState {
 object UpdateManager {
     private const val API_LATEST = "https://api.github.com/repos/The-LiYu/LedgerApp/releases/latest"
     private const val UPDATES_DIR = "updates"
+    private const val PREFS = "ledger_update"
+    private const val KEY_AUTO_CHECK = "auto_check"
+
+    /** 默认开启：启动 App 时自动检查并下载新版本。 */
+    fun autoCheckEnabled(context: Context): Boolean = context.applicationContext
+        .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        .getBoolean(KEY_AUTO_CHECK, true)
+
+    fun setAutoCheck(context: Context, enabled: Boolean) {
+        context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_CHECK, enabled)
+            .apply()
+    }
 
     suspend fun checkAndDownload(context: Context) {
         if (UpdateState.checking || UpdateState.downloading) return

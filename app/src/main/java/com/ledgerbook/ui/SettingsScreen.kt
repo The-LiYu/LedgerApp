@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -66,6 +67,7 @@ fun SettingsScreen(
     var showCategory by remember { mutableStateOf(false) }
     var showSyncCfg by remember { mutableStateOf(false) }
     var catType by remember { mutableIntStateOf(TYPE_EXPENSE) }
+    var autoCheckUpdate by remember { mutableStateOf(UpdateManager.autoCheckEnabled(context)) }
 
     if (showSyncCfg) {
         SyncSettingsScreen(
@@ -185,6 +187,28 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("自动检查更新", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = "启动 App 时自动检查并下载新版本",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoCheckUpdate,
+                    onCheckedChange = {
+                        autoCheckUpdate = it
+                        UpdateManager.setAutoCheck(context, it)
+                    }
+                )
+            }
             Spacer(Modifier.height(10.dp))
             OutlinedButton(
                 onClick = { scope.launch { UpdateManager.checkAndDownload(context) } },
