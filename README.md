@@ -118,42 +118,42 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 - 唯一的第三方运行依赖是 OkHttp（androidx 之外只有它）：WebDAV 要用 MKCOL 等自定义方法，Android 自带的 `HttpURLConnection` 只认七种标准方法。
 - minSdk 26（Android 8.0），targetSdk 36；权限只有 INTERNET / ACCESS_NETWORK_STATE。
 - 旧版本（1.0.0，纯本地）升级安装会保留本地数据，首启时把所有旧账自动补 uuid 并上传。
-- 换 token：不想重新打包就在「同步设置 → 自建服务器」里填新地址和 Token；要改默认值则改 `app/build.gradle.kts` 的 `API_TOKEN` 重新打包（服务器上的值：`sudo cat /opt/ledger/token`）。
+- 换 token：在「同步设置 → 自建服务器」里填新地址和 Token（服务器上的值：`sudo cat /opt/ledger/token`），不用重新打包。
 - 自建服务器要配套 2.1：把 `server/app/main.py` 更新上去并 `sudo systemctl restart ledger-api`，否则设置同步会提示「服务器还不支持分类/预算同步」（账目同步不受影响）；本项目的服务器已升到 1.2.0。
 - 换服务器/加域名：直接在「同步设置 → 自建服务器」里改地址与 Token，不用重打包；换域名后若证书是自签的，打开「允许自签名证书」开关。
 
-## Azure 备用后端
+## 部署示例（自建服务器）
 
-腾讯云那台旧服务器已从客户端移除（2.3.0 起不再有「内置服务器」模式）；现在用的是 Azure VM 上同一份 `server/app/main.py`。
+2.3.0 起客户端不再有「内置服务器」模式，下面以一台 Ubuntu 服务器上的 `server/app/main.py` 为例；主机、域名和凭据请换成自己的。
 
-| 项 | 值 |
+| 项 | 示例 |
 | --- | --- |
-| 主机 | `<host>`（Ubuntu 24.04，1 vCPU / 1 GB），公网 <host>，SSH 别名 `az` |
-| 对外地址 | `https://<your-domain>/ledger/api/v1` |
+| 主机 | Ubuntu 24.04，1 vCPU / 1 GB |
+| 对外地址 | `https://<你的域名>/ledger/api/v1` |
 | token | 服务器 `/opt/ledger/token`（客户端填「自建服务器」时用） |
 | 进程 | systemd `ledger-api`，uvicorn 监听 `172.18.0.1:3011`（服务端 1.2.0，自带 `/admin` 管理台） |
 | 数据 | `/opt/ledger/data/ledger.db`（SQLite） |
 | 代码 | `/opt/ledger/app/main.py`，虚拟环境 `/opt/ledger/.venv` |
 
-端口只有 22 / 443 对公网开放，443 由 memos 那套 nginx 容器占着（证书签的是 `<your-domain>`），所以账本 API 挂在同域名的 `/ledger/` 路径下反代，没有另开端口、也不需要新证书。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。
+端口只对公网开放 22 / 443，443 交给 nginx 容器做反向代理，把 `/ledger/` 路径转发到 uvicorn。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。
 
 ```bash
 # 排查
 systemctl status ledger-api
 sudo journalctl -u ledger-api -n 50 --no-pager
-curl -s https://<your-domain>/ledger/api/v1/health
+curl -s https://<你的域名>/ledger/api/v1/health
 
 # 更新代码
-scp server/app/main.py <host>:/opt/ledger/app/main.py
-ssh <host> 'sudo systemctl restart ledger-api'
+scp server/app/main.py <user>@<host>:/opt/ledger/app/main.py
+ssh <user>@<host> 'sudo systemctl restart ledger-api'
 
 # 改反代（先在宿主机改配置，再校验、再 reload）
-sudo cp -a /opt/memos/nginx/nginx.conf /opt/memos/nginx/nginx.conf.bak-$(date +%s)
-# …编辑 /opt/memos/nginx/nginx.conf…
-docker exec memos-nginx nginx -t && docker exec memos-nginx nginx -s reload
+sudo cp -a /etc/nginx/nginx.conf /etc/nginx/nginx.conf.bak-$(date +%s)
+# …编辑 /etc/nginx/nginx.conf…
+sudo nginx -t && sudo nginx -s reload
 ```
 
-仓库里对应的产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（要插进 memos nginx 443 server 块的片段）、`server/deploy/backup.sh` + `server/deploy/ledger-backup.cron`（每日备份与定时条目）。
+仓库里对应的产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（nginx 443 server 块的反代片段）、`server/deploy/backup.sh` + `server/deploy/ledger-backup.cron`（每日备份与定时条目）。
 ### 每日备份
 
 `/opt/ledger/bin/backup.sh` 每天 03:30（`/etc/cron.d/ledger-backup`，以 `ledger` 身份跑）给 SQLite 做一致性快照：
@@ -181,15 +181,15 @@ sudo systemctl start ledger-api
 
 给同步后端配的网页控制台，服务端 1.2.0 起自带，不需要额外进程。
 
-- 地址：`https://<your-domain>/ledger/admin`
-- 账号：`admin`，初始密码在服务器 `/opt/ledger/admin-initial-password`（600 权限）。登录后到页面底部「修改密码」改成自己的，改完这个文件会自动删掉，页面顶部提醒同时消失。
+- 地址：`https://<你的域名>/ledger/admin`
+- 初始密码在服务器 `/opt/ledger/admin-initial-password`（600 权限）。登录后到页面底部「修改密码」改成自己的，改完这个文件会自动删掉，页面顶部提醒同时消失。
 - 会话：HMAC-SHA256 签名的 cookie（12 小时过期，HttpOnly + SameSite=Lax），带 cookie 的写操作还会校验同源；登录失败 5 次锁 5 分钟（按 IP）。
 - 密码存储：PBKDF2-HMAC-SHA256，20 万轮，随机 salt，不存明文。
 
 能做的事：
 
 1. **看数据**：账目笔数、已删除笔数、库文件大小、最近改动时间、设置更新时间、备份份数。
-2. **管 token**：每台设备一枚，命名、启用/停用、删除，并显示最后使用时间；删掉或停用后该设备下一次同步立刻 403。`/opt/ledger/token` 里那枚「引导 token」在页面上只读展示（前缀 ***REMOVED***…），保留给 App 初次配置，避免一改就把手机踢下线。
+2. **管 token**：每台设备一枚，命名、启用/停用、删除，并显示最后使用时间；删掉或停用后该设备下一次同步立刻 403。`/opt/ledger/token` 里那枚「引导 token」在页面上只读展示，保留给 App 初次配置，避免一改就把手机踢下线。
 3. **管备份**：列表、立即备份、下载、删除。每天 03:30 的自动备份照旧，保留 14 天。**不提供一键还原**，要还原走命令行（见上一节）。
 
 接口（全部要 cookie 会话，除登录）：
@@ -211,7 +211,7 @@ sudo systemctl start ledger-api
 
 - **2.3.2**：修正账单页汇总布局——顶部三格为支出 / 收入 / 上月结余，下方卡片为「本月剩余」（上月结余 + 本月收入 − 本月支出），不再交换整块位置。
 - **2.3.1**：账单页把「上月结余」块移到三格汇总上方，三格里的「结余」改名「本月剩余」（口径不变，仍含上月结转）。
-- **2.3.0**：同步方式里去掉「内置服务器」——它把地址和 Token 写死在编译期（腾讯云那台），现在只剩「自建服务器 / WebDAV」两种；`BuildConfig.API_BASE` / `API_TOKEN`、`res/raw/ledger_cert.pem`，以及 `network_security_config.xml` 里对那个 IP 的固定信任一并删除，地址与凭据全部由用户在设置页自己填。老版本存过 `builtin` 的配置自动落到自建服务器，需要重新填一次地址和 Token（本地账目与设置不受影响）。
+- **2.3.0**：同步方式里去掉「内置服务器」——它把地址和 Token 写死在编译期，现在只剩「自建服务器 / WebDAV」两种；`BuildConfig.API_BASE` / `API_TOKEN`、`res/raw/ledger_cert.pem`，以及 `network_security_config.xml` 里对那个 IP 的固定信任一并删除，地址与凭据全部由用户在设置页自己填。老版本存过 `builtin` 的配置自动落到自建服务器，需要重新填一次地址和 Token（本地账目与设置不受影响）。
 - **2.2.1**：换同步后端（含第一次配置）后，历史账目不再漏传——原来只推「本地改过」的行，新后端只会收到配置之后新记的几笔，管理台上就显示「账目只有 5 笔」。现在换目标（水位作废）时先整库拉一遍合并、再把本地全部账目推上去，之后照旧走增量；「保存并同步」同样触发这次全量对齐。
 - **2.1.2**：修「设置同步失败：Value null of type org.json.JSONObject$1 cannot be converted to JSONObject」——服务端还没存过设置时 `GET /api/v1/settings` 返回 `{"settings":null}`，Android 自带 org.json 的 `optString` 会把 JSON null 变成字符串 `"null"`，再塞给 `JSONObject()` 就抛这个异常，导致「第一次上传设置」永远失败（账目同步不受影响，所以界面仍显示已同步）。现在按原始类型判断信封里的 `settings`（null / JSON 字符串 / JSON 对象都认），空值一律当作「云端还没有设置」。
 - **2.1.1**：WebDAV 由两个文件合并成一个——账目与设置（分类 / 月预算）现在同存 `ledger.json`，顶层按 `txs` / `settings` 分键，一次 GET 读全、一次 PUT 写全，同步时不会再出现「账目写了一半、设置没写」；文件名只填名字不带路径，目录交给「目录」字段；2.1.0 生成的 `settings.json` 不再读写，云端留着可以直接删（内置 / 自建服务器仍是 `GET/PUT /api/v1/settings` 那条独立接口，不受影响）。
