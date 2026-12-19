@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +31,8 @@ import com.ledgerbook.data.LedgerDb
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.Tx
 import com.ledgerbook.net.SyncEngine
+import com.ledgerbook.net.UpdateManager
+import com.ledgerbook.net.UpdateState
 import com.ledgerbook.ui.AddScreen
 import com.ledgerbook.ui.CategoryEmoji
 import com.ledgerbook.ui.LedgerBottomBar
@@ -84,6 +89,11 @@ fun AppRoot() {
     LaunchedEffect(Unit) {
         CategoryEmoji.reload(CategoryStore(context))
         syncNow()
+    }
+
+    // 启动时静默检查 GitHub 最新 Release；有新版就自动下载，下完弹安装确认
+    LaunchedEffect(Unit) {
+        UpdateManager.checkAndDownload(context)
     }
 
     // 系统输入法弹出时收起底部导航（本来也被键盘挡住），把空间留给「记一笔」的备注框
@@ -183,5 +193,31 @@ fun AppRoot() {
                 }
             }
         }
+    }
+
+    val update = UpdateState.available
+    val apk = UpdateState.apk
+    if (UpdateState.promptVisible && update != null && apk != null) {
+        AlertDialog(
+            onDismissRequest = { UpdateManager.dismissPrompt() },
+            title = { Text("发现新版本 v${update.version}") },
+            text = {
+                Text(
+                    buildString {
+                        append("新版本已下载完成，是否立即安装？")
+                        if (update.notes.isNotBlank()) {
+                            append("\n\n")
+                            append(update.notes.take(300))
+                        }
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { UpdateManager.install(context, apk) }) { Text("立即安装") }
+            },
+            dismissButton = {
+                TextButton(onClick = { UpdateManager.dismissPrompt() }) { Text("稍后") }
+            }
+        )
     }
 }

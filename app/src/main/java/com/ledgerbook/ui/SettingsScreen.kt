@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,7 +43,10 @@ import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.net.SyncState
+import com.ledgerbook.net.UpdateManager
+import com.ledgerbook.net.UpdateState
 import com.ledgerbook.net.resetSyncWatermark
+import kotlinx.coroutines.launch
 
 /** 设置页：云端同步、月预算、分类管理入口、数据（导出/重拉）与关于。 */
 @Composable
@@ -52,6 +56,7 @@ fun SettingsScreen(
     onSync: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { CategoryStore(context) }
     val budgetStore = remember { BudgetStore(context) }
     val syncCfg = remember(refresh) { SyncConfigStore(context).load() }
@@ -180,6 +185,47 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(
+                onClick = { scope.launch { UpdateManager.checkAndDownload(context) } },
+                enabled = !UpdateState.checking && !UpdateState.downloading,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    when {
+                        UpdateState.checking -> "检查更新中…"
+                        UpdateState.downloading -> "正在下载 ${(UpdateState.progress * 100).toInt()}%"
+                        else -> "检查更新"
+                    }
+                )
+            }
+            UpdateState.error?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "检查更新失败：$it",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+            UpdateState.upToDate.takeIf { it }?.let {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "已是最新版本",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            val available = UpdateState.available
+            val apk = UpdateState.apk
+            if (apk != null && available != null) {
+                Spacer(Modifier.height(8.dp))
+                Button(
+                    onClick = { UpdateManager.install(context, apk) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("安装 v${available.version}") }
+            }
         }
         Spacer(Modifier.height(20.dp))
     }

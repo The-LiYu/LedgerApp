@@ -21,8 +21,8 @@ android {
         applicationId = "com.ledgerbook"
         minSdk = 26
         targetSdk = 36
-        versionCode = 29
-        versionName = "2.3.2"
+        versionCode = 30
+        versionName = "2.4.0"
     }
 
     signingConfigs {
