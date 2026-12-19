@@ -101,7 +101,7 @@ jobs:
           ASSET="LedgerApp-${TAG}.apk"
 
           CURL="curl -sS -4 --connect-timeout 15 --max-time 60 -A LedgerApp-CI"
-          UPLOAD_CURL="curl -sS -4 --connect-timeout 15 --max-time 240 --retry 2 --retry-delay 5 -A LedgerApp-CI"
+          UPLOAD_CURL="curl -sS -4 --http1.1 --connect-timeout 15 --max-time 90 -A LedgerApp-CI -H Referer:https://gitee.com/The_Liyu/ledger-app -H Origin:https://gitee.com"
 
           # 先确保 tag 在 Gitee 存在，再创建/复用 Release
           echo "Syncing tag ${TAG} to Gitee..."
