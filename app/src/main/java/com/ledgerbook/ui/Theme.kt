@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.ledgerbook.data.ThemeMode
 
 /**
  * 配色走「纸张 + 墨绿 + 一点陶土色」：底色不是纯白，卡片比底色更亮一层，
@@ -71,10 +72,16 @@ private val LedgerShapes = Shapes(
     extraLarge = RoundedCornerShape(28.dp)
 )
 
+internal fun isDarkTheme(mode: ThemeMode, systemDark: Boolean): Boolean = when (mode) {
+    ThemeMode.SYSTEM -> systemDark
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
 @Composable
-fun LedgerTheme(content: @Composable () -> Unit) {
+fun LedgerTheme(mode: ThemeMode, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors,
+        colorScheme = if (isDarkTheme(mode, isSystemInDarkTheme())) DarkColors else LightColors,
         shapes = LedgerShapes,
         content = content
     )

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +20,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -41,6 +43,7 @@ import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.data.SyncConfigStore
+import com.ledgerbook.data.ThemeMode
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.net.SyncState
@@ -54,7 +57,9 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     repo: LedgerRepo,
     refresh: Int,
-    onSync: () -> Unit
+    onSync: () -> Unit,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -63,6 +68,7 @@ fun SettingsScreen(
     val syncCfg = remember(refresh) { SyncConfigStore(context).load() }
     var budget by remember(refresh) { mutableStateOf(budgetStore.monthly()) }
     var showBudget by remember { mutableStateOf(false) }
+    var showTheme by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var showCategory by remember { mutableStateOf(false) }
     var showSyncCfg by remember { mutableStateOf(false) }
@@ -150,6 +156,8 @@ fun SettingsScreen(
         ) { showBudget = true }
 
         SettingRow("分类管理", "改图标、排序，删除不要的分类") { showCategory = true }
+
+        SettingRow("主题", themeMode.label) { showTheme = true }
 
         SettingCard("数据") {
             InfoLine("本地账目", "$total 笔")
@@ -252,6 +260,39 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(20.dp))
+    }
+
+    if (showTheme) {
+        AlertDialog(
+            onDismissRequest = { showTheme = false },
+            title = { Text("主题") },
+            text = {
+                Column {
+                    ThemeMode.entries.forEach { mode ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onThemeModeChange(mode)
+                                    showTheme = false
+                                }
+                                .padding(vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = themeMode == mode,
+                                onClick = null
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(mode.label, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showTheme = false }) { Text("关闭") }
+            }
+        )
     }
 
     if (showBudget) {

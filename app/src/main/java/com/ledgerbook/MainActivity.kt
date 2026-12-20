@@ -29,6 +29,8 @@ import androidx.compose.ui.platform.LocalDensity
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerDb
 import com.ledgerbook.data.LedgerRepo
+import com.ledgerbook.data.ThemeMode
+import com.ledgerbook.data.ThemeStore
 import com.ledgerbook.model.Tx
 import com.ledgerbook.net.SyncEngine
 import com.ledgerbook.net.UpdateManager
@@ -57,16 +59,27 @@ private const val TAB_SETTINGS = 4
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val themeStore = ThemeStore(this)
         setContent {
-            LedgerTheme {
-                AppRoot()
+            var themeMode by remember { mutableStateOf(themeStore.load()) }
+            LedgerTheme(themeMode) {
+                AppRoot(
+                    themeMode = themeMode,
+                    onThemeModeChange = {
+                        themeMode = it
+                        themeStore.save(it)
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-fun AppRoot() {
+fun AppRoot(
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    onThemeModeChange: (ThemeMode) -> Unit = {}
+) {
     val context = LocalContext.current
     val repo = remember { LedgerRepo(LedgerDb(context)) }
 
@@ -91,7 +104,7 @@ fun AppRoot() {
         syncNow()
     }
 
-    // 启动时静默检查 GitHub 最新 Release；有新版就自动下载，下完弹安装确认（可在设置里关闭）
+    // 启动时静默检查最新 Release；有新版就自动下载，下完弹安装确认（可在设置里关闭）
     LaunchedEffect(Unit) {
         if (UpdateManager.autoCheckEnabled(context)) {
             UpdateManager.checkAndDownload(context)
@@ -182,7 +195,9 @@ fun AppRoot() {
                 TAB_SETTINGS -> SettingsScreen(
                     repo = repo,
                     refresh = refresh,
-                    onSync = syncNow
+                    onSync = syncNow,
+                    themeMode = themeMode,
+                    onThemeModeChange = onThemeModeChange
                 )
 
                 else -> AddScreen(repo = repo, initial = editing) {
