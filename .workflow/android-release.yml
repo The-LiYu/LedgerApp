@@ -1,0 +1,221 @@
+version: '1.0'
+name: android-release
+displayName: Android APK Release
+
+ref_variable:
+  - ANDROID_KEYSTORE_BASE64
+  - ANDROID_KEYSTORE_PASSWORD
+  - ANDROID_KEY_ALIAS
+  - ANDROID_KEY_PASSWORD
+  - RELEASE_TOKEN
+
+triggers:
+  push:
+    tags:
+      prefix:
+        - v
+
+stages:
+  - stage: release
+    displayName: 构建并发布
+    strategy: naturally
+    trigger: auto
+    executor: []
+    steps:
+      - step: build@gradle
+        name: build_release
+        displayName: 构建签名 APK 并发布 Gitee Release
+        jdkVersion: 17
+        gradleVersion: 4.4
+        commands: |
+          set -eo pipefail
+
+          echo "GITEE_BRANCH=$GITEE_BRANCH GITEE_COMMIT=$GITEE_COMMIT GITEE_COMMIT_MESSAGE=$GITEE_COMMIT_MESSAGE"
+
+          git fetch --tags --force >/dev/null 2>&1 || true
+          TAG=$(git describe --tags --exact-match 2>/dev/null || true)
+          if [ -z "$TAG" ]; then
+            TAG=$(git tag --points-at "$GITEE_COMMIT" 2>/dev/null | grep '^v' | head -n 1 || true)
+          fi
+          if [ -z "$TAG" ]; then
+            TAG=$(git tag --points-at HEAD 2>/dev/null | grep '^v' | head -n 1 || true)
+          fi
+          if [ -z "$TAG" ]; then
+            echo "无法确定当前 tag（需要推送 v* tag 触发）" >&2
+            exit 1
+          fi
+          echo "Release tag: $TAG"
+
+          for ITEM in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD RELEASE_TOKEN; do
+            eval "VALUE=\$$ITEM"
+            if [ -z "$VALUE" ]; then
+              echo "缺少 Gitee Go 密文通用变量：$ITEM" >&2
+              exit 1
+            fi
+          done
+
+          KEYSTORE_DIR=$(mktemp -d)
+          KEYSTORE_PATH="$KEYSTORE_DIR/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$KEYSTORE_PATH"
+          export ANDROID_KEYSTORE_PATH="$KEYSTORE_PATH"
+          export ANDROID_KEYSTORE_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          export ANDROID_KEY_ALIAS="$ANDROID_KEY_ALIAS"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEY_PASSWORD"
+
+          export ANDROID_HOME="$HOME/android-sdk"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          ANDROID_BIN="$ANDROID_HOME/cmdline-tools/latest/bin"
+          SDKMANAGER="$ANDROID_BIN/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "Installing Android command-line tools..."
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            CMDLINE_ZIP="$HOME/commandlinetools-linux-11076708_latest.zip"
+            CMDLINE_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            if command -v curl >/dev/null 2>&1; then
+              curl -fsSL --connect-timeout 30 --max-time 600 -o "$CMDLINE_ZIP" "$CMDLINE_URL"
+            elif command -v wget >/dev/null 2>&1; then
+              wget -q -O "$CMDLINE_ZIP" "$CMDLINE_URL"
+            else
+              python3 -c "import urllib.request; urllib.request.urlretrieve('$CMDLINE_URL', '$CMDLINE_ZIP')"
+            fi
+            rm -rf "$ANDROID_HOME/cmdline-tools/tmp" "$ANDROID_HOME/cmdline-tools/latest"
+            mkdir -p "$ANDROID_HOME/cmdline-tools/tmp"
+            if command -v unzip >/dev/null 2>&1; then
+              unzip -q "$CMDLINE_ZIP" -d "$ANDROID_HOME/cmdline-tools/tmp"
+            else
+              python3 -m zipfile -e "$CMDLINE_ZIP" "$ANDROID_HOME/cmdline-tools/tmp"
+            fi
+            mv "$ANDROID_HOME/cmdline-tools/tmp/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            rm -rf "$ANDROID_HOME/cmdline-tools/tmp"
+          fi
+          export PATH="$ANDROID_BIN:$ANDROID_HOME/platform-tools:$PATH"
+
+          java -version
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$APKSIGNER" verify --print-certs "$APK_SRC"
+
+          ASSET="LedgerApp-$TAG.apk"
+          cp "$APK_SRC" "$ASSET"
+
+          VERSION=$(printf '%s' "$TAG" | sed 's/^v//')
+          if [ -f docs/CHANGELOG.md ]; then CHANGELOG=docs/CHANGELOG.md; else CHANGELOG=README.md; fi
+          ENTRY=$(sed -n "s/^- \*\*$VERSION\*\*[：:] *//p" "$CHANGELOG" | head -n 1 || true)
+          if [ -z "$ENTRY" ]; then ENTRY="详见完整更新日志。"; fi
+          SHA256=$(sha256sum "$ASSET" | awk '{print $1}')
+          cat > release-body.md <<EOF
+          ## 记账本 $TAG
+
+          ### 更新内容
+
+          - $ENTRY
+
+          ### 安装信息
+
+          | 项 | 值 |
+          | --- | --- |
+          | 安装包 | \`$ASSET\` |
+          | SHA-256 | \`$SHA256\` |
+          | 系统要求 | Android 8.0（API 26）及以上 |
+          | 签名 | 固定 release keystore（v2.3.2 及更早版本为 debug 签名） |
+
+          > 新签名首个版本需先卸载旧版再安装；之后同一签名可直接覆盖升级。
+
+          ### 完整更新日志
+
+          https://gitee.com/The_Liyu/ledger-app/blob/main/docs/CHANGELOG.md
+          EOF
+
+          json_value() {
+            KEY="$1"
+            if command -v jq >/dev/null 2>&1; then
+              jq -r --arg k "$KEY" '.[$k] // empty'
+            else
+              python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              v=d.get(sys.argv[1])
+              print("" if v is None else v)
+          except Exception:
+              print("")' "$KEY"
+            fi
+          }
+
+          OWNER="The_Liyu"
+          REPO="ledger-app"
+          BASE="https://gitee.com/api/v5/repos/$OWNER/$REPO"
+          COMMIT_SHA="$GITEE_COMMIT"
+          if [ -z "$COMMIT_SHA" ]; then COMMIT_SHA=$(git rev-parse HEAD); fi
+          BODY=$(cat release-body.md)
+
+          echo "Looking up Gitee release $TAG..."
+          RESP=$(curl -sS --connect-timeout 15 --max-time 60 -A LedgerApp-GiteeGo \
+            "$BASE/releases/tags/$TAG?access_token=$RELEASE_TOKEN")
+          RELEASE_ID=$(printf '%s' "$RESP" | json_value id)
+
+          if [ -z "$RELEASE_ID" ]; then
+            echo "Creating Gitee release $TAG..."
+            RESP=$(curl -sS --connect-timeout 15 --max-time 60 -A LedgerApp-GiteeGo -X POST \
+              "$BASE/releases" \
+              --data-urlencode "access_token=$RELEASE_TOKEN" \
+              --data-urlencode "tag_name=$TAG" \
+              --data-urlencode "name=记账本 $TAG" \
+              --data-urlencode "body=$BODY" \
+              --data-urlencode "prerelease=false" \
+              --data-urlencode "target_commitish=$COMMIT_SHA")
+            RELEASE_ID=$(printf '%s' "$RESP" | json_value id)
+            if [ -z "$RELEASE_ID" ]; then
+              echo "创建 Gitee Release 失败：$RESP" >&2
+              exit 1
+            fi
+          else
+            echo "Updating Gitee release $TAG..."
+            RESP=$(curl -sS --connect-timeout 15 --max-time 60 -A LedgerApp-GiteeGo -X PATCH \
+              "$BASE/releases/$RELEASE_ID" \
+              --data-urlencode "access_token=$RELEASE_TOKEN" \
+              --data-urlencode "tag_name=$TAG" \
+              --data-urlencode "name=记账本 $TAG" \
+              --data-urlencode "body=$BODY" \
+              --data-urlencode "prerelease=false")
+            NEW_ID=$(printf '%s' "$RESP" | json_value id)
+            if [ -z "$NEW_ID" ]; then
+              echo "更新 Gitee Release 失败：$RESP" >&2
+              exit 1
+            fi
+          fi
+
+          echo "Uploading $ASSET to Gitee release $RELEASE_ID..."
+          ATTACHMENTS=$(curl -sS --connect-timeout 15 --max-time 60 -A LedgerApp-GiteeGo \
+            "$BASE/releases/$RELEASE_ID/attach_files?access_token=$RELEASE_TOKEN&per_page=100")
+          HAS_ASSET=0
+          if command -v jq >/dev/null 2>&1; then
+            if printf '%s' "$ATTACHMENTS" | jq -e --arg n "$ASSET" '.[]? | select(.name == $n)' >/dev/null 2>&1; then HAS_ASSET=1; fi
+          else
+            HAS_ASSET=$(printf '%s' "$ATTACHMENTS" | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin)
+              print("1" if any(isinstance(x,dict) and x.get("name")==sys.argv[1] for x in d) else "0")
+          except Exception:
+              print("0")' "$ASSET")
+          fi
+          if [ "$HAS_ASSET" = "1" ]; then
+            echo "Gitee Release 已有 $ASSET，跳过上传"
+          else
+            RESP=$(curl -sS --http1.1 --connect-timeout 15 --max-time 1200 -A LedgerApp-GiteeGo \
+              -H "Referer:https://gitee.com/$OWNER/$REPO" -H "Origin:https://gitee.com" -H "Expect:" \
+              -X POST "$BASE/releases/$RELEASE_ID/attach_files?access_token=$RELEASE_TOKEN" \
+              -F "file=@$ASSET")
+            UPLOAD_ID=$(printf '%s' "$RESP" | json_value id)
+            if [ -z "$UPLOAD_ID" ]; then
+              echo "上传 Gitee 附件失败：$RESP" >&2
+              exit 1
+            fi
+          fi
+
+          echo "Gitee Release published: $TAG ($ASSET)"

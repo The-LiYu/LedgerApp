@@ -41,7 +41,8 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 | `server/` | FastAPI 同步后端、管理台、部署文件与测试 |
 | `scripts/` | 本地构建脚本（`scripts/build-apk.ps1`） |
 | `docs/` | 构建、同步、部署、项目结构与更新日志文档 |
-| `.github/` | CI、Release、Gitee 镜像工作流与 Issue/PR 模板 |
+| `.github/` | GitHub Actions CI/Release 工作流与 Issue/PR 模板 |
+| `.workflow/` | Gitee Go 流水线（tag 触发构建并发布 Gitee Release） |
 
 ## 测试
 
