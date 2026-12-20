@@ -94,6 +94,21 @@ stages:
           yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
 
+          echo "Configuring Gradle mirrors..."
+          sed -i 's#https://services.gradle.org/distributions/#https://mirrors.cloud.tencent.com/gradle/#; s#^networkTimeout=.*#networkTimeout=60000#' gradle/wrapper/gradle-wrapper.properties
+          mkdir -p "$HOME/.gradle"
+          cat > "$HOME/.gradle/init.gradle" <<'GRADLE_INIT'
+          settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.clear()
+              settings.pluginManagement.repositories.maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+              settings.pluginManagement.repositories.maven { url 'https://maven.aliyun.com/repository/google' }
+              settings.pluginManagement.repositories.maven { url 'https://maven.aliyun.com/repository/public' }
+              settings.dependencyResolutionManagement.repositories.clear()
+              settings.dependencyResolutionManagement.repositories.maven { url 'https://maven.aliyun.com/repository/google' }
+              settings.dependencyResolutionManagement.repositories.maven { url 'https://maven.aliyun.com/repository/public' }
+          }
+          GRADLE_INIT
+
           chmod +x gradlew
           ./gradlew --no-daemon assembleRelease
 
