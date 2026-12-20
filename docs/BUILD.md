@@ -31,17 +31,17 @@ python3 -m unittest discover -s server/tests -v
 
 ## 正式签名（CI 发布用）
 
-打 tag 时 GitHub Actions 与 Gitee Go 各自执行 `assembleRelease`，用固定 keystore 签名。两边的变量分别配置：
+打 tag 时 Release 工作流执行 `assembleRelease`，用 GitHub Secrets 里的固定 keystore 签名：
 
-| 变量 | GitHub Actions Secret | Gitee Go 密文通用变量 |
-| --- | --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | keystore 文件的 base64（单行） | 同左 |
-| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 | 同左 |
-| `ANDROID_KEY_ALIAS` | key 别名（本项目为 `ledger`） | 同左 |
-| `ANDROID_KEY_PASSWORD` | key 密码 | 同左 |
-| `RELEASE_TOKEN` | — | Gitee 私人令牌（`projects` 权限），用于创建/更新 Release 与上传附件 |
-
-Gitee Go 的 `.workflow/android-release.yml` 通过顶层 `ref_variable` 关联以上 5 个通用变量；在 Gitee 仓库「流水线 → 通用变量」创建（类型选密文），再导入 `.workflow/android-release.yml` 流水线并开启自动触发。
+| Secret | 说明 |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | keystore 文件的 base64（单行） |
+| `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
+| `ANDROID_KEY_ALIAS` | key 别名（本项目为 `ledger`） |
+| `ANDROID_KEY_PASSWORD` | key 密码 |
+| `GITEE_TOKEN` | 同步 Gitee Release 与附件用（可选，不填则跳过） |
+| `GITEE_USERNAME` | Gitee 用户名（可选，默认 `The_Liyu`） |
+| `GITEE_PROXY` | Gitee API/附件上传的代理地址（可选） |
 
 本地打 release 包时可设置同名环境变量 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后执行 `./gradlew --no-daemon assembleRelease`；未设置时 release 配置不带签名，本地 `assembleDebug` 不受影响。
 
@@ -52,10 +52,10 @@ Gitee Go 的 `.workflow/android-release.yml` 通过顶层 `ref_variable` 关联�
 | 工作流 | 触发 | 作用 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | push / PR 到 `main` | `testDebugUnitTest lintDebug assembleDebug` + 服务端测试 |
-| `.github/workflows/android-release.yml` | 推送 `v*` tag / 手动指定 tag | 构建签名 release APK、发布 GitHub Release |
-| `.workflow/android-release.yml` | Gitee 推送 `v*` tag | 安装 JDK 17 + Android SDK 36，构建签名 release APK、发布 Gitee Release |
+| `.github/workflows/android-release.yml` | 推送 `v*` tag / 手动指定 tag | 构建签名 release APK、发布 GitHub Release，并同步到 Gitee Release |
+| `.github/workflows/mirror-gitee.yml` | push `main` / tag / 手动 | 同步分支与 tag 到 Gitee 镜像仓库 |
 
-本地 `github` remote 配置了两个 push URL（GitHub 与 Gitee 镜像 `https://gitee.com/The_Liyu/ledger-app.git`），`git push github main --tags` 一次推送两边；不再使用 GitHub Actions 同步 Gitee 分支/tag/Release。
+Gitee 镜像仓库：`https://gitee.com/The_Liyu/ledger-app.git`。GitHub Actions 直连 Gitee 上传附件较慢（约 10 分钟），可通过 `GITEE_PROXY` 加速。
 
 ## 说明
 
