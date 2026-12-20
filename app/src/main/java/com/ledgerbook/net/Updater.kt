@@ -41,11 +41,19 @@ object UpdateState {
 
 /**
  * 版本检查与更新安装：
- * 查 GitHub 最新 Release -> 与当前 versionName 比较 -> 自动下载 APK ->
+ * 优先 Gitee 最新 Release，失败回退 GitHub -> 与当前 versionName 比较 -> 自动下载 APK ->
  * 弹窗引导安装（Android 8+ 需先授予「安装未知应用」权限）。
  */
 object UpdateManager {
-    private const val API_LATEST = "https://api.github.com/repos/The-LiYu/LedgerApp/releases/latest"
+    private data class UpdateSource(val api: String, val accept: String? = null)
+
+    private val SOURCES = listOf(
+        UpdateSource("https://gitee.com/api/v5/repos/The_Liyu/ledger-app/releases/latest"),
+        UpdateSource(
+            "https://api.github.com/repos/The-LiYu/LedgerApp/releases/latest",
+            "application/vnd.github+json"
+        )
+    )
     private const val UPDATES_DIR = "updates"
     private const val PREFS = "ledger_update"
     private const val KEY_AUTO_CHECK = "auto_check"
@@ -70,42 +78,58 @@ object UpdateManager {
         UpdateState.error = null
         UpdateState.upToDate = false
         try {
-            val release = withContext(Dispatchers.IO) { fetchLatest() }
-            if (release == null) {
-                UpdateState.available = null
-                UpdateState.apk = null
-                UpdateState.error = "最新版本没有找到 APK 文件"
-                return
-            }
-            if (!isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
-                UpdateState.available = null
-                UpdateState.apk = null
-                UpdateState.upToDate = true
-                return
-            }
-            UpdateState.available = release
-            UpdateState.upToDate = false
-
-            val cached = withContext(Dispatchers.IO) { cachedApk(app, release) }
-            if (cached != null) {
-                UpdateState.apk = cached
-                UpdateState.promptVisible = true
-                return
-            }
-
-            UpdateState.downloading = true
-            UpdateState.progress = 0f
-            val handler = Handler(Looper.getMainLooper())
-            try {
-                val file = withContext(Dispatchers.IO) {
-                    download(app, release) { percent ->
-                        handler.post { UpdateState.progress = percent }
+            var lastError: Exception? = null
+            var upToDate = false
+            var sawNewer = false
+            for (source in SOURCES) {
+                try {
+                    val release = withContext(Dispatchers.IO) { fetchLatest(source) }
+                    if (release == null) {
+                        if (lastError == null) lastError = IOException("最新版本没有找到 APK 文件")
+                        continue
                     }
+                    if (!isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
+                        if (!sawNewer) upToDate = true
+                        break
+                    }
+                    sawNewer = true
+                    UpdateState.available = release
+                    UpdateState.upToDate = false
+
+                    val cached = withContext(Dispatchers.IO) { cachedApk(app, release) }
+                    if (cached != null) {
+                        UpdateState.apk = cached
+                        UpdateState.promptVisible = true
+                        return
+                    }
+
+                    UpdateState.downloading = true
+                    UpdateState.progress = 0f
+                    val handler = Handler(Looper.getMainLooper())
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            download(app, release) { percent ->
+                                handler.post { UpdateState.progress = percent }
+                            }
+                        }
+                        UpdateState.apk = file
+                        UpdateState.promptVisible = true
+                        return
+                    } finally {
+                        UpdateState.downloading = false
+                    }
+                } catch (e: Exception) {
+                    lastError = e
+                    UpdateState.available = null
+                    UpdateState.apk = null
                 }
-                UpdateState.apk = file
-                UpdateState.promptVisible = true
-            } finally {
-                UpdateState.downloading = false
+            }
+            UpdateState.available = null
+            UpdateState.apk = null
+            if (upToDate) {
+                UpdateState.upToDate = true
+            } else {
+                UpdateState.error = lastError?.message ?: lastError?.javaClass?.simpleName
             }
         } catch (e: Exception) {
             UpdateState.error = e.message ?: e.javaClass.simpleName
@@ -142,13 +166,12 @@ object UpdateManager {
         }
     }
 
-    private fun fetchLatest(): UpdateRelease? {
-        val request = Request.Builder()
-            .url(API_LATEST)
-            .header("Accept", "application/vnd.github+json")
+    private fun fetchLatest(source: UpdateSource): UpdateRelease? {
+        val builder = Request.Builder()
+            .url(source.api)
             .header("User-Agent", "LedgerApp/${BuildConfig.VERSION_NAME}")
-            .build()
-        val body = Http.call(Http.client(false), request)
+        if (source.accept != null) builder.header("Accept", source.accept)
+        val body = Http.call(Http.client(false), builder.build())
         val json = JSONObject(body)
         val tag = json.optString("tag_name", "").trim()
         val version = tag.removePrefix("v")

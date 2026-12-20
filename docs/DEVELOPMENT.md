@@ -13,7 +13,7 @@ app/src/main/java/com/ledgerbook/
   net/Api.kt             自建服务器的 REST 客户端（base + token 可配）
   net/WebDav.kt          WebDAV 整库快照客户端（GET / PUT / MKCOL + Basic）
   net/Sync.kt            同步引擎（按模式分发）+ 同步状态
-  net/Updater.kt         检查 GitHub 最新 Release、下载 APK 并调起系统安装器
+  net/Updater.kt         检查最新 Release（优先 Gitee，失败回退 GitHub）、下载 APK 并调起系统安装器
   net/UpdateVersion.kt   版本号比较（语义化数字段）
   ui/AddScreen.kt        记一笔
   ui/ListScreen.kt       账单（含云同步状态条）
