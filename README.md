@@ -36,15 +36,13 @@
 
 ## 截图
 
-> 截图待补充：把图片放到 `docs/screenshots/` 后，替换下表中的占位。
-
 | 记一笔 | 账单 | 统计 |
 | --- | --- | --- |
-| 待补充 | 待补充 | 待补充 |
+| ![记一笔](docs/screenshots/add.png) | ![账单](docs/screenshots/list.png) | ![统计](docs/screenshots/stats.png) |
 
 | 搜索 | 设置 | 同步设置 |
 | --- | --- | --- |
-| 待补充 | 待补充 | 待补充 |
+| ![搜索](docs/screenshots/search.png) | ![设置](docs/screenshots/settings.png) | ![同步设置](docs/screenshots/sync-settings.png) |
 
 ## 快速开始
 
