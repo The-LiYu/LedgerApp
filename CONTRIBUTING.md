@@ -47,4 +47,4 @@ python3 -m unittest discover -s server/tests -v
 - 不提交 `local.properties`、`.venv/`、`dist/*.apk` 等本地产物。
 - 不提交任何真实的服务器地址、Token、密码或个人账目数据。
 
-提交 PR 即表示你同意以 [MIT License](LICENSE) 授权你的贡献。
+提交 PR 即表示你同意以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 授权你的贡献。

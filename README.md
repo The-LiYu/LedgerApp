@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/The-LiYu/LedgerApp/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/The-LiYu/LedgerApp/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/The-LiYu/LedgerApp)](https://github.com/The-LiYu/LedgerApp/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#下载安装)
 
 原生 Android 记账 App：Kotlin + Jetpack Compose + Material 3，本地 SQLite 优先，联网时与自建云端 API 双向增量同步。支持应用内检查更新与自动下载安装。
@@ -78,4 +78,4 @@
 
 欢迎提 Issue 和 Pull Request，流程见 [CONTRIBUTING.md](CONTRIBUTING.md)；安全问题请按 [SECURITY.md](SECURITY.md) 私下报告。
 
-本项目以 [MIT License](LICENSE) 开源。
+本项目以 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) 开源：除 Anthropic, PBC 及其关联方外，其余用户享有 MIT 式许可。
