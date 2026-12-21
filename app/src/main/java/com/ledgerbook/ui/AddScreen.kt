@@ -1,6 +1,15 @@
 package com.ledgerbook.ui
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -20,6 +29,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.BasicTextField
@@ -35,8 +46,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +75,11 @@ import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
+import com.ledgerbook.voice.parseVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import androidx.core.content.ContextCompat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -112,6 +127,121 @@ fun AddScreen(
         value = withContext(Dispatchers.IO) { repo.lastAmount(type, category) }
     }
     val lastAmount = lastAmountState.value
+
+    // ---------- 语音记账：系统 SpeechRecognizer -> 本地规则解析 -> 回填表单 ----------
+    var listening by remember { mutableStateOf(false) }
+    var voicePartial by remember { mutableStateOf("") }
+    val speech = remember {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        } else null
+    }
+    DisposableEffect(speech) {
+        onDispose { runCatching { speech?.destroy() } }
+    }
+
+    val applyVoice = rememberUpdatedState<(String) -> Unit> { raw ->
+        val expenseCats = store.merged(TYPE_EXPENSE, EXPENSE_CATEGORIES).map { it.name }
+        val incomeCats = store.merged(TYPE_INCOME, INCOME_CATEGORIES).map { it.name }
+        val parsed = parseVoice(raw, expenseCats, incomeCats)
+        if (!parsed.amountFound) {
+            Toast.makeText(context, "没听出金额：$raw", Toast.LENGTH_SHORT).show()
+        } else {
+            type = parsed.type
+            amount = centsToInput(parsed.amountCents)
+            day = parsed.day
+            category = parsed.category
+            note = parsed.note.take(40)
+            focusManager.clearFocus()
+            noteFocused = false
+            Toast.makeText(context, "已填入，核对后点保存", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val recognitionListener = remember(speech) {
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) {
+                listening = false
+                voicePartial = ""
+                when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> Toast.makeText(context, "没听清，再说一次", Toast.LENGTH_SHORT).show()
+                    SpeechRecognizer.ERROR_CLIENT -> {}
+                    else -> Toast.makeText(context, "语音识别不可用（$error）", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                listening = false
+                voicePartial = ""
+                val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) {
+                    applyVoice.value(text)
+                } else {
+                    Toast.makeText(context, "没听清，再说一次", Toast.LENGTH_SHORT).show()
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                if (!text.isNullOrBlank()) voicePartial = text
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        }
+    }
+
+    fun beginListening() {
+        val r = speech
+        if (r == null) {
+            Toast.makeText(context, "当前设备没有语音识别服务", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "zh-CN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        r.setRecognitionListener(recognitionListener)
+        runCatching { r.startListening(intent) }
+            .onSuccess {
+                listening = true
+                voicePartial = ""
+            }
+            .onFailure {
+                Toast.makeText(context, "启动语音识别失败", Toast.LENGTH_SHORT).show()
+            }
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            beginListening()
+        } else {
+            Toast.makeText(context, "需要麦克风权限才能语音记账", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun toggleListening() {
+        focusManager.clearFocus()
+        noteFocused = false
+        if (listening) {
+            runCatching { speech?.stopListening() }
+            listening = false
+            voicePartial = ""
+            return
+        }
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            beginListening()
+        } else {
+            micPermission.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     fun pressKey(key: String) {
         amount = when (key) {
@@ -183,7 +313,8 @@ fun AddScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             TypeTab("支出", type == TYPE_EXPENSE, Modifier.weight(1f)) {
                 type = TYPE_EXPENSE
@@ -193,6 +324,36 @@ fun AddScreen(
                 type = TYPE_INCOME
                 focusManager.clearFocus()
             }
+            // 语音记账入口：说一句「昨天午饭花了25」自动填好金额/分类/日期/备注
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (listening) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceVariant
+                    )
+                    .clickable { toggleListening() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (listening) "■" else "🎤",
+                    fontSize = 17.sp,
+                    color = if (listening) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        if (listening) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (voicePartial.isBlank()) "正在听…" else "正在听：$voicePartial",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
 
         Spacer(Modifier.height(8.dp))
