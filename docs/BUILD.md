@@ -39,9 +39,6 @@ python3 -m unittest discover -s server/tests -v
 | `ANDROID_KEYSTORE_PASSWORD` | keystore 密码 |
 | `ANDROID_KEY_ALIAS` | key 别名（本项目为 `ledger`） |
 | `ANDROID_KEY_PASSWORD` | key 密码 |
-| `GITEE_TOKEN` | 同步 Gitee Release 与附件用（可选，不填则跳过） |
-| `GITEE_USERNAME` | Gitee 用户名（可选，默认 `The_Liyu`） |
-| `GITEE_PROXY` | Gitee API/附件上传的代理地址（可选） |
 
 本地打 release 包时可设置同名环境变量 `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 后执行 `./gradlew --no-daemon assembleRelease`；未设置时 release 配置不带签名，本地 `assembleDebug` 不受影响。
 
@@ -52,10 +49,9 @@ python3 -m unittest discover -s server/tests -v
 | 工作流 | 触发 | 作用 |
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | push / PR 到 `main` | `testDebugUnitTest lintDebug assembleDebug` + 服务端测试 |
-| `.github/workflows/android-release.yml` | 推送 `v*` tag / 手动指定 tag | 构建签名 release APK、发布 GitHub Release，并同步到 Gitee Release |
-| `.github/workflows/mirror-gitee.yml` | push `main` / tag / 手动 | 同步分支与 tag 到 Gitee 镜像仓库 |
+| `.github/workflows/android-release.yml` | 推送 `v*` tag / 手动指定 tag | 构建签名 release APK 并发布 GitHub Release，附带多个国内下载加速链接 |
 
-Gitee 镜像仓库：`https://gitee.com/The_Liyu/ledger-app.git`。GitHub Actions 直连 Gitee 上传附件较慢（约 10 分钟），可通过 `GITEE_PROXY` 加速。
+应用内更新会依次尝试多个 GitHub 加速源，失败后回退到 GitHub 原始地址；Release 页面也会列出相同的加速下载备选。
 
 ## 说明
 

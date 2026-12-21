@@ -13,7 +13,7 @@ app/src/main/java/com/ledgerbook/
   net/Api.kt             自建服务器的 REST 客户端（base + token 可配）
   net/WebDav.kt          WebDAV 整库快照客户端（GET / PUT / MKCOL + Basic）
   net/Sync.kt            同步引擎（按模式分发）+ 同步状态
-  net/Updater.kt         检查最新 Release（优先 Gitee，失败回退 GitHub）、下载 APK 并调起系统安装器
+  net/Updater.kt         经多个加速源检查最新 Release、回退 GitHub 直连并下载 APK 安装
   net/UpdateVersion.kt   版本号比较（语义化数字段）
   ui/AddScreen.kt        记一笔
   ui/ListScreen.kt       账单（含云同步状态条）
@@ -41,7 +41,7 @@ res/xml/backup_rules.xml, data_extraction_rules.xml  同步配置不进备份/�
 | `server/` | FastAPI 同步后端、管理台、部署文件与测试 |
 | `scripts/` | 本地构建脚本（`scripts/build-apk.ps1`） |
 | `docs/` | 构建、同步、部署、项目结构与更新日志文档 |
-| `.github/` | CI、Release、Gitee 镜像工作流与 Issue/PR 模板 |
+| `.github/` | CI、Release 工作流与 Issue/PR 模板 |
 
 ## 测试
 

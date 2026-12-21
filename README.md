@@ -16,11 +16,11 @@
 
 ## 下载安装
 
-- 从 [Releases](https://github.com/The-LiYu/LedgerApp/releases/latest) 下载最新 APK（文件名为 `LedgerApp-v<版本号>.apk`）；Gitee 镜像：`https://gitee.com/The_Liyu/ledger-app/releases`。
+- 从 [Releases](https://github.com/The-LiYu/LedgerApp/releases/latest) 下载最新 APK（文件名为 `LedgerApp-v<版本号>.apk`）；Release 页面也提供 ghproxy.net、ghfast.top、gh-proxy.com 三个国内下载加速备选链接。
 - 支持 Android 8.0（API 26）及以上；需要开启「允许安装未知来源应用」。
 - 新版本由 Release 工作流使用固定 release keystore 签名（v2.3.2 及更早版本为 debug 签名）；新签名首个版本需先卸载旧版才能安装。
 - 升级安装会保留本地账目与设置；覆盖安装需要与旧包使用同一签名。
-- 应用内更新：启动时自动检查最新 Release 并下载 APK，优先 Gitee，失败回退 GitHub（可在 设置 → 关于 关闭「自动检查更新」或手动检查）。
+- 应用内更新：启动时自动检查最新 Release 并依次尝试多个 GitHub 加速源下载 APK，失败后回退到 GitHub 原始地址（可在 设置 → 关于 关闭「自动检查更新」或手动检查）。
 
 ## 功能
 
@@ -67,7 +67,7 @@
 | 文档 | 内容 |
 | --- | --- |
 | [docs/SYNC.md](docs/SYNC.md) | 本地数据表、同步策略、WebDAV 快照、安全边界、服务端接口 |
-| [docs/BUILD.md](docs/BUILD.md) | 本地构建、测试、正式签名、CI 与 Gitee 镜像 |
+| [docs/BUILD.md](docs/BUILD.md) | 本地构建、测试、正式签名、CI 与下载加速 |
 | [docs/DEPLOY.md](docs/DEPLOY.md) | 自建服务器部署、每日备份、管理台（/admin） |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 源码目录、模块说明、顶层目录与测试 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 版本更新日志 |

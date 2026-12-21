@@ -23,7 +23,7 @@ data class UpdateRelease(
     val tag: String,
     val version: String,
     val notes: String,
-    val apkUrl: String,
+    val apkUrls: List<String>,
     val apkName: String
 )
 
@@ -41,19 +41,15 @@ object UpdateState {
 
 /**
  * 版本检查与更新安装：
- * 优先 Gitee 最新 Release，失败回退 GitHub -> 与当前 versionName 比较 -> 自动下载 APK ->
+ * 通过多个 GitHub 加速源检查最新 Release -> 与当前 versionName 比较 -> 自动下载 APK ->
  * 弹窗引导安装（Android 8+ 需先授予「安装未知应用」权限）。
  */
 object UpdateManager {
     private data class UpdateSource(val api: String, val accept: String? = null)
 
-    private val SOURCES = listOf(
-        UpdateSource("https://gitee.com/api/v5/repos/The_Liyu/ledger-app/releases/latest"),
-        UpdateSource(
-            "https://api.github.com/repos/The-LiYu/LedgerApp/releases/latest",
-            "application/vnd.github+json"
-        )
-    )
+    private val SOURCES = UpdateSources.latestReleaseApiUrls().map {
+        UpdateSource(it, "application/vnd.github+json")
+    }
     private const val UPDATES_DIR = "updates"
     private const val PREFS = "ledger_update"
     private const val KEY_AUTO_CHECK = "auto_check"
@@ -187,7 +183,7 @@ object UpdateManager {
                     tag = tag,
                     version = version,
                     notes = json.optString("body", "").trim(),
-                    apkUrl = url,
+                    apkUrls = UpdateSources.releaseAssetUrls(url),
                     apkName = name
                 )
             }
@@ -217,39 +213,49 @@ object UpdateManager {
     ): File {
         val target = targetFile(context, release)
         val part = File(target.parentFile, "${target.name}.part")
-        val request = Request.Builder()
-            .url(release.apkUrl)
-            .header("User-Agent", "LedgerApp/${BuildConfig.VERSION_NAME}")
-            .build()
-        Http.client(false).newCall(request).execute().use { resp ->
-            if (!resp.isSuccessful) throw ApiException(resp.code, "下载失败：HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException("下载响应为空")
-            val total = body.contentLength()
-            var done = 0L
-            var lastPercent = -1
-            body.byteStream().use { input ->
-                part.outputStream().use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        output.write(buf, 0, n)
-                        done += n
-                        if (total > 0L) {
-                            val percent = ((done * 100) / total).toInt()
-                            if (percent != lastPercent) {
-                                lastPercent = percent
-                                onProgress(percent / 100f)
+        var lastError: Exception? = null
+        var downloaded = false
+        for (url in release.apkUrls) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", "LedgerApp/${BuildConfig.VERSION_NAME}")
+                    .build()
+                Http.client(false).newCall(request).execute().use { resp ->
+                    if (!resp.isSuccessful) throw ApiException(resp.code, "下载失败：HTTP ${resp.code}")
+                    val body = resp.body ?: throw IOException("下载响应为空")
+                    val total = body.contentLength()
+                    var done = 0L
+                    var lastPercent = -1
+                    body.byteStream().use { input ->
+                        part.outputStream().use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                output.write(buf, 0, n)
+                                done += n
+                                if (total > 0L) {
+                                    val percent = ((done * 100) / total).toInt()
+                                    if (percent != lastPercent) {
+                                        lastPercent = percent
+                                        onProgress(percent / 100f)
+                                    }
+                                }
                             }
                         }
                     }
                 }
+                if (part.length() <= 0L) throw IOException("下载的 APK 为空")
+                downloaded = true
+                break
+            } catch (e: Exception) {
+                part.delete()
+                onProgress(0f)
+                lastError = e
             }
         }
-        if (part.length() <= 0L) {
-            part.delete()
-            throw IOException("下载的 APK 为空")
-        }
+        if (!downloaded) throw lastError ?: IOException("没有可用的下载地址")
         if (target.exists()) target.delete()
         if (!part.renameTo(target)) {
             part.copyTo(target, overwrite = true)
