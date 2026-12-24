@@ -84,21 +84,28 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+class AddDraft(val initial: Tx? = null) {
+    val type = mutableIntStateOf(initial?.type ?: TYPE_EXPENSE)
+    val amount = mutableStateOf(initial?.let { centsToInput(it.amountCents) } ?: "")
+    val category = mutableStateOf(initial?.category ?: EXPENSE_CATEGORIES.first().name)
+    val note = mutableStateOf(initial?.note ?: "")
+    val day = mutableStateOf(initial?.day ?: todayString())
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddScreen(
     repo: LedgerRepo,
-    initial: Tx?,
+    draft: AddDraft = remember { AddDraft() },
     onSaved: () -> Unit
 ) {
     val context = LocalContext.current
-    var type by remember(initial) { mutableIntStateOf(initial?.type ?: TYPE_EXPENSE) }
-    var amount by remember(initial) { mutableStateOf(initial?.let { centsToInput(it.amountCents) } ?: "") }
-    var category by remember(initial) {
-        mutableStateOf(initial?.category ?: EXPENSE_CATEGORIES.first().name)
-    }
-    var note by remember(initial) { mutableStateOf(initial?.note ?: "") }
-    var day by remember(initial) { mutableStateOf(initial?.day ?: todayString()) }
+    val initial = draft.initial
+    var type by draft.type
+    var amount by draft.amount
+    var category by draft.category
+    var note by draft.note
+    var day by draft.day
     var showPicker by remember { mutableStateOf(false) }
     var customTick by remember { mutableIntStateOf(0) }
     // 是否正在写备注：此时数字键盘让位给系统输入法，备注输入行贴在输入法键盘上方

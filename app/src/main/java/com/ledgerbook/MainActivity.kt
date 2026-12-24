@@ -35,6 +35,7 @@ import com.ledgerbook.model.Tx
 import com.ledgerbook.net.SyncEngine
 import com.ledgerbook.net.UpdateManager
 import com.ledgerbook.net.UpdateState
+import com.ledgerbook.ui.AddDraft
 import com.ledgerbook.ui.AddScreen
 import com.ledgerbook.ui.CategoryEmoji
 import com.ledgerbook.ui.LedgerBottomBar
@@ -87,6 +88,8 @@ fun AppRoot(
     var month by remember { mutableStateOf(YearMonth.now()) }
     var refresh by remember { mutableIntStateOf(0) }
     var editing by remember { mutableStateOf<Tx?>(null) }
+    val newDraft = remember { AddDraft() }
+    val activeDraft = editing?.let { remember(it) { AddDraft(it) } } ?: newDraft
 
     val scope = rememberCoroutineScope()
     val syncNow: () -> Unit = {
@@ -120,7 +123,7 @@ fun AppRoot(
                 LedgerBottomBar(
                     selected = tab,
                     onSelect = { index ->
-                        if (index == TAB_ADD) editing = null
+                        if (index == TAB_ADD && tab == TAB_ADD) editing = null
                         tab = index
                     }
                 )
@@ -200,7 +203,7 @@ fun AppRoot(
                     onThemeModeChange = onThemeModeChange
                 )
 
-                else -> AddScreen(repo = repo, initial = editing) {
+                else -> AddScreen(repo = repo, draft = activeDraft) {
                     // 保存后留在记账页，方便接着记下一笔；编辑完则回到新建状态
                     refresh += 1
                     editing = null

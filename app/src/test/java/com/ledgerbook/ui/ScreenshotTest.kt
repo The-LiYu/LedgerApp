@@ -148,7 +148,7 @@ class ScreenshotTest {
     fun captureAdd() {
         val repo = LedgerRepo(LedgerDb(context))
         composeRule.setContent {
-            Frame(tab = 2) { AddScreen(repo = repo, initial = null, onSaved = {}) }
+            Frame(tab = 2) { AddScreen(repo = repo, onSaved = {}) }
         }
         shot("add.png")
     }
