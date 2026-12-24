@@ -1,0 +1,80 @@
+name: Mirror APK release to Gitee
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: GitHub Release tag
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+    secrets:
+      GITEE_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitee-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      DIR: Temp/gitee
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download and verify the published APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+([.][0-9]+)*$ ]]
+          mkdir -p "$DIR"
+          cd "$DIR"
+          apk="LedgerApp-$TAG.apk"
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e '(.draft or .prerelease) | not' release.json
+          digest=$(jq -er --arg apk "$apk" '.assets[] | select(.name == $apk) | .digest' release.json)
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "$apk"
+          echo "${digest#sha256:}  $apk" | sha256sum -c -
+      - name: Publish tag, notes and APK to Gitee
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${GITEE_TOKEN:?Missing GITEE_TOKEN}"
+          cd "$DIR"
+          apk="LedgerApp-$TAG.apk"
+          base=https://gitee.com/api/v5/repos/The_Liyu/ledger-app/releases
+          git push "https://The_Liyu:${GITEE_TOKEN}@gitee.com/The_Liyu/ledger-app.git" "refs/tags/$TAG:refs/tags/$TAG"
+          api=(curl -4 -fsS --connect-timeout 20 --max-time 120 --retry 2)
+          status=$(curl -4 -sS --max-time 60 -o existing.json -w '%{http_code}' "$base/tags/$TAG")
+          if [[ "$status" == 404 ]] || { [[ "$status" == 200 ]] && jq -e '. == null' existing.json; }; then
+              id=$("${api[@]}" -X POST "$base" \
+                --data-urlencode "access_token=$GITEE_TOKEN" \
+                --data-urlencode "tag_name=$TAG" \
+                --data-urlencode "target_commitish=$(git rev-parse "refs/tags/$TAG^{commit}")" \
+                --data-urlencode "name=$(jq -r .name release.json)" \
+                --data-urlencode "body=$(jq -r .body release.json)" \
+                --data-urlencode prerelease=false | jq -er .id)
+          elif [[ "$status" == 200 ]]; then
+            id=$(jq -er --arg tag "$TAG" 'select(.tag_name == $tag) | .id' existing.json)
+          else
+            echo "Gitee lookup HTTP $status"; exit 1
+          fi
+          "${api[@]}" "$base/$id/attach_files?access_token=$GITEE_TOKEN" > attachments.json
+          if jq -e --arg n "$apk" 'all(.[]; .name != $n)' attachments.json; then
+            curl -4 -fsS --http1.1 --connect-timeout 20 --max-time 1200 -H 'Expect:' \
+              -H 'Referer: https://gitee.com/The_Liyu/ledger-app' -H 'Origin: https://gitee.com' \
+              "$base/$id/attach_files?access_token=$GITEE_TOKEN" -F "file=@$apk" | jq -er .id
+          fi

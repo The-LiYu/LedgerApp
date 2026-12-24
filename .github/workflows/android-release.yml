@@ -123,3 +123,13 @@ jobs:
           files: dist/*.apk
           overwrite_files: true
           generate_release_notes: false
+
+  mirror:
+    needs: build
+    permissions:
+      contents: read
+    uses: ./.github/workflows/gitee-release.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
