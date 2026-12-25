@@ -198,6 +198,14 @@ fun StatScreen(
     if (tx != null) {
         TxDetailDialog(
             tx = tx,
+            onRefundChange = { refunded ->
+                repo.update(tx.copy(refunded = refunded))
+                selected = null
+                if (repo.listCategoryMonth(monthKey(month), statType, tx.category).isEmpty()) {
+                    detailCat = null
+                }
+                onChanged()
+            },
             onEdit = {
                 selected = null
                 detailCat = null

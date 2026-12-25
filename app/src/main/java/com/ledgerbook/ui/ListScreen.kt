@@ -120,6 +120,11 @@ fun ListScreen(
     if (tx != null) {
         TxDetailDialog(
             tx = tx,
+            onRefundChange = { refunded ->
+                repo.update(tx.copy(refunded = refunded))
+                selected = null
+                onChanged()
+            },
             onEdit = {
                 selected = null
                 onEdit(tx)

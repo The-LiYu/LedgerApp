@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -157,6 +158,7 @@ fun HSpacer(h: Int) = Spacer(Modifier.height(h.dp))
 @Composable
 fun TxDetailDialog(
     tx: Tx,
+    onRefundChange: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
@@ -178,6 +180,15 @@ fun TxDetailDialog(
                 Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
                 if (tx.note.isNotBlank()) {
                     Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (!tx.isIncome) {
+                    Spacer(Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = { onRefundChange(!tx.refunded) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (tx.refunded) "取消退款" else "标记已退款")
+                    }
                 }
             }
         },
