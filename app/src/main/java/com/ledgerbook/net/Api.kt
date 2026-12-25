@@ -47,7 +47,9 @@ class RestApi(
             .header("Authorization", "Bearer $token")
             .post(Http.jsonBody(tx.toJson().toString()))
             .build()
-        return JSONObject(Http.call(client, request)).toTx()
+        val response = JSONObject(Http.call(client, request))
+        check(!tx.refunded || response.has("refunded")) { "服务端不支持退款标记，请先升级服务端" }
+        return response.toTx()
     }
 
     /** 软删除。服务端说 404（本来就没有这条）时视作已同步。 */

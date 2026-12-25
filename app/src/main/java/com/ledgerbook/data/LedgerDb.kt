@@ -26,7 +26,8 @@ class LedgerDb(context: Context) :
                 created_at INTEGER NOT NULL,
                 updated_at INTEGER NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0,
-                dirty INTEGER NOT NULL DEFAULT 1
+                dirty INTEGER NOT NULL DEFAULT 1,
+                refunded INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -56,11 +57,14 @@ class LedgerDb(context: Context) :
                 db.update("tx", cv, "id=?", arrayOf(id.toString()))
             }
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE tx ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     companion object {
         const val DB_NAME = "ledger.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }
 
@@ -79,6 +83,7 @@ class LedgerRepo(private val helper: LedgerDb) {
         val cv = ContentValues().apply {
             put("uuid", tx.newUuid())
             put("type", tx.type)
+            put("refunded", tx.refunded && !tx.isIncome)
             put("amount", tx.amountCents)
             put("category", tx.category)
             put("note", tx.note)
@@ -94,6 +99,7 @@ class LedgerRepo(private val helper: LedgerDb) {
     fun update(tx: Tx) {
         val cv = ContentValues().apply {
             put("type", tx.type)
+            put("refunded", tx.refunded && !tx.isIncome)
             put("amount", tx.amountCents)
             put("category", tx.category)
             put("note", tx.note)
@@ -121,7 +127,7 @@ class LedgerRepo(private val helper: LedgerDb) {
     /** 某个月里某个分类的全部账目（统计页点分类用）。 */
     fun listCategoryMonth(monthPrefix: String, type: Int, category: String): List<Tx> =
         queryRows(
-            "deleted = 0 AND type = ? AND category = ? AND day LIKE ?",
+            "deleted = 0 AND refunded = 0 AND type = ? AND category = ? AND day LIKE ?",
             arrayOf(type.toString(), category, "$monthPrefix%")
         )
 
@@ -150,7 +156,7 @@ class LedgerRepo(private val helper: LedgerDb) {
         val args: Array<String>? = monthPrefix?.let { arrayOf("$it%") }
         val where: String = if (monthPrefix != null) "deleted = 0 AND day LIKE ?" else "deleted = 0"
         val sql = buildString {
-            append("SELECT type, SUM(amount) AS s FROM tx WHERE ").append(where)
+            append("SELECT type, SUM(amount) AS s FROM tx WHERE refunded = 0 AND ").append(where)
             append(" GROUP BY type")
         }
         helper.readableDatabase.rawQuery(sql, args).use { c ->
@@ -170,7 +176,7 @@ class LedgerRepo(private val helper: LedgerDb) {
     fun carryover(monthPrefix: String): Long {
         var expense = 0L
         var income = 0L
-        val sql = "SELECT type, SUM(amount) AS s FROM tx WHERE deleted = 0 AND day < ? GROUP BY type"
+        val sql = "SELECT type, SUM(amount) AS s FROM tx WHERE refunded = 0 AND deleted = 0 AND day < ? GROUP BY type"
         helper.readableDatabase.rawQuery(sql, arrayOf("$monthPrefix-01")).use { c ->
             while (c.moveToNext()) {
                 val type = c.getInt(0)
@@ -191,7 +197,7 @@ class LedgerRepo(private val helper: LedgerDb) {
             where = "deleted = 0 AND type = ?"
             args = arrayOf(type.toString())
         }
-        val sql = "SELECT category, SUM(amount) AS s, COUNT(*) AS n FROM tx WHERE $where " +
+        val sql = "SELECT category, SUM(amount) AS s, COUNT(*) AS n FROM tx WHERE refunded = 0 AND $where " +
             "GROUP BY category ORDER BY s DESC"
         val out = mutableListOf<CatStat>()
         helper.readableDatabase.rawQuery(sql, args).use { c ->
@@ -251,6 +257,7 @@ class LedgerRepo(private val helper: LedgerDb) {
                     val cv = ContentValues().apply {
                         put("uuid", r.uuid)
                         put("type", r.type)
+                        put("refunded", r.refunded && !r.isIncome)
                         put("amount", r.amountCents)
                         put("category", r.category)
                         put("note", r.note)
@@ -265,6 +272,7 @@ class LedgerRepo(private val helper: LedgerDb) {
                 MergeAction.UPDATE -> {
                     val cv = ContentValues().apply {
                         put("type", r.type)
+                        put("refunded", r.refunded && !r.isIncome)
                         put("amount", r.amountCents)
                         put("category", r.category)
                         put("note", r.note)
@@ -309,6 +317,7 @@ class LedgerRepo(private val helper: LedgerDb) {
         createdAt = getLong(getColumnIndexOrThrow("created_at")),
         updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
         deleted = getInt(getColumnIndexOrThrow("deleted")),
-        dirty = getInt(getColumnIndexOrThrow("dirty"))
+        dirty = getInt(getColumnIndexOrThrow("dirty")),
+        refunded = getInt(getColumnIndexOrThrow("refunded")) != 0
     )
 }

@@ -97,6 +97,8 @@ def init_db() -> None:
             );
             """
         )
+        if "refunded" not in {row[1] for row in conn.execute("PRAGMA table_info(tx)")}:
+            conn.execute("ALTER TABLE tx ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0")
         admin_cols = {row[1] for row in conn.execute("PRAGMA table_info(admin)")}
         if "session_version" not in admin_cols:
             conn.execute(
@@ -268,6 +270,7 @@ class TxIn(BaseModel):
     day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     created_at: int = 0
     updated_at: int = 0
+    refunded: Optional[bool] = None
 
 
 class TxOut(BaseModel):
@@ -280,6 +283,7 @@ class TxOut(BaseModel):
     created_at: int
     updated_at: int
     deleted: int
+    refunded: bool
 
 
 def row_to_dict(r: sqlite3.Row) -> dict[str, Any]:
@@ -318,10 +322,14 @@ def upsert_tx(payload: TxIn, db: sqlite3.Connection = Depends(get_db)) -> dict[s
         # 服务端更新，客户端提交的是旧数据：保持服务端
         return row_to_dict(existing)
 
+    refunded = payload.refunded
+    if refunded is None:
+        # 旧客户端未发送此字段，编辑时保留已有标记。
+        refunded = bool(existing and existing["refunded"])
     db.execute(
         """
-        INSERT INTO tx (uuid, type, amount, category, note, day, created_at, updated_at, deleted)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+        INSERT INTO tx (uuid, type, amount, category, note, day, created_at, updated_at, deleted, refunded)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
         ON CONFLICT(uuid) DO UPDATE SET
             type=excluded.type,
             amount=excluded.amount,
@@ -329,9 +337,11 @@ def upsert_tx(payload: TxIn, db: sqlite3.Connection = Depends(get_db)) -> dict[s
             note=excluded.note,
             day=excluded.day,
             updated_at=excluded.updated_at,
+            refunded=excluded.refunded,
             deleted=0
         """,
-        (uid, payload.type, payload.amount, payload.category, payload.note, payload.day, created, updated),
+        (uid, payload.type, payload.amount, payload.category, payload.note, payload.day, created, updated,
+         payload.type == 0 and refunded),
     )
     db.commit()
     row = db.execute("SELECT * FROM tx WHERE uuid=?", (uid,)).fetchone()
@@ -371,7 +381,7 @@ def stats(
     month: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}$"),
     db: sqlite3.Connection = Depends(get_db),
 ) -> dict[str, Any]:
-    where = "deleted=0"
+    where = "deleted=0 AND refunded=0"
     args: tuple = ()
     if month:
         where += " AND day LIKE ?"

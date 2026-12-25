@@ -21,7 +21,7 @@ fun exportCsv(context: Context, repo: LedgerRepo): File {
     sb.append("\uFEFF")
     sb.append("日期,类型,分类,金额(元),备注\r\n")
     repo.all().forEach { tx ->
-        val type = if (tx.type == TYPE_INCOME) "收入" else "支出"
+        val type = if (tx.refunded) "已退款" else if (tx.type == TYPE_INCOME) "收入" else "支出"
         val amount = String.format(Locale.US, "%.2f", tx.amountCents / 100.0)
         sb.append(csvField(tx.day)).append(',')
             .append(type).append(',')

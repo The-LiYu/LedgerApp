@@ -336,7 +336,7 @@ private fun SummaryCell(label: String, cents: Long, modifier: Modifier = Modifie
 
 @Composable
 private fun DayHeader(day: String, list: List<Tx>) {
-    val expense = list.filter { it.type != TYPE_INCOME }.sumOf { it.amountCents }
+    val expense = list.filter { it.type != TYPE_INCOME && !it.refunded }.sumOf { it.amountCents }
     val income = list.filter { it.type == TYPE_INCOME }.sumOf { it.amountCents }
     Row(
         modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 2.dp),

@@ -52,6 +52,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
@@ -86,6 +89,7 @@ import java.time.ZoneOffset
 
 class AddDraft(val initial: Tx? = null) {
     val type = mutableIntStateOf(initial?.type ?: TYPE_EXPENSE)
+    val refunded = mutableStateOf(initial?.refunded == true)
     val amount = mutableStateOf(initial?.let { centsToInput(it.amountCents) } ?: "")
     val category = mutableStateOf(initial?.category ?: EXPENSE_CATEGORIES.first().name)
     val note = mutableStateOf(initial?.note ?: "")
@@ -102,6 +106,7 @@ fun AddScreen(
     val context = LocalContext.current
     val initial = draft.initial
     var type by draft.type
+    var refunded by draft.refunded
     var amount by draft.amount
     var category by draft.category
     var note by draft.note
@@ -272,6 +277,7 @@ fun AddScreen(
         val tx = Tx(
             id = initial?.id ?: 0L,
             type = type,
+            refunded = initial != null && type == TYPE_EXPENSE && refunded,
             amountCents = cents,
             category = category,
             note = note.trim(),
@@ -451,6 +457,17 @@ fun AddScreen(
                     PillButton(dayLabel(day), day != todayString() && day != LocalDate.now().minusDays(1).toString()) {
                         focusManager.clearFocus()
                         showPicker = true
+                    }
+                }
+                if (initial != null && type == TYPE_EXPENSE) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .toggleable(refunded, role = Role.Checkbox) { refunded = it }
+                            .height(48.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(checked = refunded, onCheckedChange = null)
+                        Text("已退款，不计入支出", modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }

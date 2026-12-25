@@ -87,7 +87,7 @@ fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
                 Text(emojiOf(tx.category), fontSize = 17.sp)
             }
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(tx.category, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(if (tx.refunded) "已退款 · ${tx.category}" else tx.category, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 val sub = buildString {
                     if (showDay) append(dayLabel(tx.day))
                     if (tx.note.isNotBlank()) {
@@ -105,7 +105,7 @@ fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
                 }
             }
             Text(
-                text = (if (tx.type == TYPE_INCOME) "+" else "−") + formatNumber(tx.amountCents),
+                text = (if (tx.refunded) "" else if (tx.isIncome) "+" else "−") + formatNumber(tx.amountCents),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (tx.type == TYPE_INCOME) MaterialTheme.colorScheme.primary
@@ -167,13 +167,14 @@ fun TxDetailDialog(
         text = {
             Column {
                 Text(
-                    text = (if (tx.type == TYPE_INCOME) "+" else "-") + formatMoney(tx.amountCents),
+                    text = (if (tx.refunded) "" else if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = if (tx.type == TYPE_INCOME) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurface
                 )
                 Spacer(Modifier.height(8.dp))
+                if (tx.refunded) Text("已退款，不计入支出")
                 Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
                 if (tx.note.isNotBlank()) {
                     Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
@@ -204,7 +205,7 @@ fun TxDeleteDialog(tx: Tx, onConfirm: () -> Unit, onCancel: () -> Unit) {
             Column {
                 Text(
                     text = "${emojiOf(tx.category)} ${tx.category}  " +
-                        (if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
+                        (if (tx.refunded) "已退款 " else if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(6.dp))
