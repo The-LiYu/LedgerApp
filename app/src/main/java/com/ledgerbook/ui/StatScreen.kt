@@ -43,6 +43,11 @@ import com.ledgerbook.model.Tx
 import java.time.LocalDate
 import java.time.YearMonth
 
+private sealed interface StatDetail {
+    data class Category(val name: String) : StatDetail
+    data object Excluded : StatDetail
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatScreen(
@@ -60,6 +65,9 @@ fun StatScreen(
     val carried = remember(month, refresh) { repo.carryover(monthKey(month)) }
     val stats = remember(month, refresh, statType) { repo.categoryStats(monthKey(month), statType) }
     val statTotal = stats.sumOf { it.sumCents }
+    val excluded = remember(month, refresh, statType) {
+        if (statType == TYPE_EXPENSE) repo.listBudgetExcluded(monthKey(month)) else emptyList()
+    }
 
     // 近 6 个月支出走势 + 上月对比 + 日均
     val series = remember(month, refresh) {
@@ -73,7 +81,7 @@ fun StatScreen(
     val dailyAvg = if (days > 0) totals.expenseCents / days else 0L
 
     // 点某个分类 -> 底部弹出这个分类本月所有账目
-    var detailCat by remember { mutableStateOf<CatStat?>(null) }
+    var detail by remember(month, statType) { mutableStateOf<StatDetail?>(null) }
     var selected by remember { mutableStateOf<Tx?>(null) }
     var confirmDelete by remember { mutableStateOf<Tx?>(null) }
 
@@ -127,12 +135,11 @@ fun StatScreen(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) {                statType = TYPE_EXPENSE
-                detailCat = null
+            StatTab("支出分类", statType == TYPE_EXPENSE, Modifier.weight(1f)) {
+                statType = TYPE_EXPENSE
             }
             StatTab("收入分类", statType == TYPE_INCOME, Modifier.weight(1f)) {
                 statType = TYPE_INCOME
-                detailCat = null
             }
         }
 
@@ -144,26 +151,51 @@ fun StatScreen(
             if (stats.isEmpty()) {
                 item { EmptyHint("这个月还没有${if (statType == TYPE_EXPENSE) "支出" else "收入"}记录") }
             }
+            if (excluded.isNotEmpty()) {
+                item {
+                    Surface(
+                        onClick = { detail = StatDetail.Excluded },
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("已排除", fontWeight = FontWeight.Medium)
+                                Text("不占预算，已含在下方分类中", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("${excluded.size} 笔 · ${formatMoney(excluded.sumOf { it.amountCents })}")
+                        }
+                    }
+                }
+            }
             items(stats, key = { it.category }) { s ->
-                CatBarRow(s, statTotal) { detailCat = s }
+                CatBarRow(s, statTotal) { detail = StatDetail.Category(s.category) }
             }
         }
     }
 
-    val cat = detailCat
-    if (cat != null) {
-        val rows = remember(cat.category, month, refresh, statType) {
-            repo.listCategoryMonth(monthKey(month), statType, cat.category)
+    val current = detail
+    val rows = remember(current, month, refresh, statType) {
+        when (current) {
+            StatDetail.Excluded -> excluded
+            is StatDetail.Category -> repo.listCategoryMonth(monthKey(month), statType, current.name)
+            null -> emptyList()
+        }
+    }
+    if (current != null) {
+        val title = when (current) {
+            StatDetail.Excluded -> "已排除"
+            is StatDetail.Category -> "${emojiOf(current.name)} ${current.name}"
         }
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = { detailCat = null },
+            onDismissRequest = { detail = null },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.background
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${emojiOf(cat.category)} ${cat.category}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Spacer(Modifier.weight(1f))
                     Text(
                         text = "${rows.size} 笔 · ${formatMoney(rows.sumOf { it.amountCents })}",
@@ -198,17 +230,17 @@ fun StatScreen(
     if (tx != null) {
         TxDetailDialog(
             tx = tx,
-            onRefundChange = { refunded ->
-                repo.update(tx.copy(refunded = refunded))
+            onUpdate = { updated ->
+                repo.update(updated)
                 selected = null
-                if (repo.listCategoryMonth(monthKey(month), statType, tx.category).isEmpty()) {
-                    detailCat = null
+                if (rows.size == 1 && (updated.refunded || (current == StatDetail.Excluded && !updated.budgetExcluded))) {
+                    detail = null
                 }
                 onChanged()
             },
             onEdit = {
                 selected = null
-                detailCat = null
+                detail = null
                 onEdit(tx)
             },
             onDelete = {
@@ -227,12 +259,7 @@ fun StatScreen(
                 repo.delete(pendingDelete.id)
                 confirmDelete = null
                 // 删完这一笔如果分类空了，把面板也收起来，避免看到空列表
-                if (detailCat?.category == pendingDelete.category &&
-                    repo.categoryStats(monthKey(month), pendingDelete.type)
-                        .none { it.category == pendingDelete.category }
-                ) {
-                    detailCat = null
-                }
+                if (rows.size == 1) detail = null
                 onChanged()
             },
             onCancel = { confirmDelete = null }

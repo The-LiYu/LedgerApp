@@ -92,8 +92,8 @@ fun SearchScreen(
     if (tx != null) {
         TxDetailDialog(
             tx = tx,
-            onRefundChange = { refunded ->
-                repo.update(tx.copy(refunded = refunded))
+            onUpdate = { updated ->
+                repo.update(updated)
                 selected = null
                 onChanged()
             },

@@ -19,6 +19,7 @@ internal fun Tx.toJson(): JSONObject = JSONObject().apply {
     put("updated_at", updatedAt)
     put("deleted", deleted)
     put("refunded", refunded)
+    put("budget_excluded", budgetExcluded)
 }
 
 internal fun JSONObject.toTx(): Tx = Tx(
@@ -32,7 +33,8 @@ internal fun JSONObject.toTx(): Tx = Tx(
     updatedAt = optLong("updated_at", 0),
     deleted = optInt("deleted", 0),
     dirty = 0,
-    refunded = optBoolean("refunded", false)
+    refunded = optBoolean("refunded", false),
+    budgetExcluded = optBoolean("budget_excluded", false)
 )
 
 /** 数组转账目列表；空 uuid 的行（服务端异常数据）直接跳过。 */

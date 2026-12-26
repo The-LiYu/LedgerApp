@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
 import java.util.UUID
@@ -27,7 +28,8 @@ class LedgerDb(context: Context) :
                 updated_at INTEGER NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0,
                 dirty INTEGER NOT NULL DEFAULT 1,
-                refunded INTEGER NOT NULL DEFAULT 0
+                refunded INTEGER NOT NULL DEFAULT 0,
+                budget_excluded INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent()
         )
@@ -60,11 +62,14 @@ class LedgerDb(context: Context) :
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE tx ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0")
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE tx ADD COLUMN budget_excluded INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     companion object {
         const val DB_NAME = "ledger.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 }
 
@@ -84,6 +89,7 @@ class LedgerRepo(private val helper: LedgerDb) {
             put("uuid", tx.newUuid())
             put("type", tx.type)
             put("refunded", tx.refunded && !tx.isIncome)
+            put("budget_excluded", tx.budgetExcluded && !tx.isIncome)
             put("amount", tx.amountCents)
             put("category", tx.category)
             put("note", tx.note)
@@ -100,6 +106,7 @@ class LedgerRepo(private val helper: LedgerDb) {
         val cv = ContentValues().apply {
             put("type", tx.type)
             put("refunded", tx.refunded && !tx.isIncome)
+            put("budget_excluded", tx.budgetExcluded && !tx.isIncome)
             put("amount", tx.amountCents)
             put("category", tx.category)
             put("note", tx.note)
@@ -123,6 +130,12 @@ class LedgerRepo(private val helper: LedgerDb) {
     /** monthPrefix 形如 2026-11 */
     fun listMonth(monthPrefix: String): List<Tx> =
         queryRows("deleted = 0 AND day LIKE ?", arrayOf("$monthPrefix%"))
+
+    fun listBudgetExcluded(monthPrefix: String): List<Tx> =
+        queryRows(
+            "deleted = 0 AND refunded = 0 AND type = ? AND budget_excluded = 1 AND day LIKE ?",
+            arrayOf(TYPE_EXPENSE.toString(), "$monthPrefix%")
+        )
 
     /** 某个月里某个分类的全部账目（统计页点分类用）。 */
     fun listCategoryMonth(monthPrefix: String, type: Int, category: String): List<Tx> =
@@ -258,6 +271,7 @@ class LedgerRepo(private val helper: LedgerDb) {
                         put("uuid", r.uuid)
                         put("type", r.type)
                         put("refunded", r.refunded && !r.isIncome)
+                        put("budget_excluded", r.budgetExcluded && !r.isIncome)
                         put("amount", r.amountCents)
                         put("category", r.category)
                         put("note", r.note)
@@ -273,6 +287,7 @@ class LedgerRepo(private val helper: LedgerDb) {
                     val cv = ContentValues().apply {
                         put("type", r.type)
                         put("refunded", r.refunded && !r.isIncome)
+                        put("budget_excluded", r.budgetExcluded && !r.isIncome)
                         put("amount", r.amountCents)
                         put("category", r.category)
                         put("note", r.note)
@@ -318,6 +333,7 @@ class LedgerRepo(private val helper: LedgerDb) {
         updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
         deleted = getInt(getColumnIndexOrThrow("deleted")),
         dirty = getInt(getColumnIndexOrThrow("dirty")),
-        refunded = getInt(getColumnIndexOrThrow("refunded")) != 0
+        refunded = getInt(getColumnIndexOrThrow("refunded")) != 0,
+        budgetExcluded = getInt(getColumnIndexOrThrow("budget_excluded")) != 0
     )
 }

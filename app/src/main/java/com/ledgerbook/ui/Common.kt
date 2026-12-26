@@ -88,7 +88,7 @@ fun TxRow(tx: Tx, showDay: Boolean = false, onClick: () -> Unit) {
                 Text(emojiOf(tx.category), fontSize = 17.sp)
             }
             Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(if (tx.refunded) "已退款 · ${tx.category}" else tx.category, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                Text(if (tx.refunded) "已退款 · ${tx.category}" else if (tx.budgetExcluded) "已排除 · ${tx.category}" else tx.category, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 val sub = buildString {
                     if (showDay) append(dayLabel(tx.day))
                     if (tx.note.isNotBlank()) {
@@ -158,7 +158,7 @@ fun HSpacer(h: Int) = Spacer(Modifier.height(h.dp))
 @Composable
 fun TxDetailDialog(
     tx: Tx,
-    onRefundChange: (Boolean) -> Unit,
+    onUpdate: (Tx) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit
@@ -183,8 +183,17 @@ fun TxDetailDialog(
                 }
                 if (!tx.isIncome) {
                     Spacer(Modifier.height(16.dp))
+                    if (!tx.refunded) {
+                        Text("排除后仍计入总支出和原分类", style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(
+                            onClick = { onUpdate(tx.copy(budgetExcluded = !tx.budgetExcluded)) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (tx.budgetExcluded) "恢复计入预算" else "排除预算")
+                        }
+                    }
                     OutlinedButton(
-                        onClick = { onRefundChange(!tx.refunded) },
+                        onClick = { onUpdate(tx.copy(refunded = !tx.refunded)) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(if (tx.refunded) "取消退款" else "标记已退款")

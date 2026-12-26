@@ -99,6 +99,8 @@ def init_db() -> None:
         )
         if "refunded" not in {row[1] for row in conn.execute("PRAGMA table_info(tx)")}:
             conn.execute("ALTER TABLE tx ADD COLUMN refunded INTEGER NOT NULL DEFAULT 0")
+        if "budget_excluded" not in {row[1] for row in conn.execute("PRAGMA table_info(tx)")}:
+            conn.execute("ALTER TABLE tx ADD COLUMN budget_excluded INTEGER NOT NULL DEFAULT 0")
         admin_cols = {row[1] for row in conn.execute("PRAGMA table_info(admin)")}
         if "session_version" not in admin_cols:
             conn.execute(
@@ -271,6 +273,7 @@ class TxIn(BaseModel):
     created_at: int = 0
     updated_at: int = 0
     refunded: Optional[bool] = None
+    budget_excluded: Optional[bool] = None
 
 
 class TxOut(BaseModel):
@@ -284,6 +287,7 @@ class TxOut(BaseModel):
     updated_at: int
     deleted: int
     refunded: bool
+    budget_excluded: bool
 
 
 def row_to_dict(r: sqlite3.Row) -> dict[str, Any]:
@@ -326,10 +330,13 @@ def upsert_tx(payload: TxIn, db: sqlite3.Connection = Depends(get_db)) -> dict[s
     if refunded is None:
         # 旧客户端未发送此字段，编辑时保留已有标记。
         refunded = bool(existing and existing["refunded"])
+    budget_excluded = payload.budget_excluded
+    if budget_excluded is None:
+        budget_excluded = bool(existing and existing["budget_excluded"])
     db.execute(
         """
-        INSERT INTO tx (uuid, type, amount, category, note, day, created_at, updated_at, deleted, refunded)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        INSERT INTO tx (uuid, type, amount, category, note, day, created_at, updated_at, deleted, refunded, budget_excluded)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
         ON CONFLICT(uuid) DO UPDATE SET
             type=excluded.type,
             amount=excluded.amount,
@@ -338,10 +345,11 @@ def upsert_tx(payload: TxIn, db: sqlite3.Connection = Depends(get_db)) -> dict[s
             day=excluded.day,
             updated_at=excluded.updated_at,
             refunded=excluded.refunded,
+            budget_excluded=excluded.budget_excluded,
             deleted=0
         """,
         (uid, payload.type, payload.amount, payload.category, payload.note, payload.day, created, updated,
-         payload.type == 0 and refunded),
+         payload.type == 0 and refunded, payload.type == 0 and budget_excluded),
     )
     db.commit()
     row = db.execute("SELECT * FROM tx WHERE uuid=?", (uid,)).fetchone()

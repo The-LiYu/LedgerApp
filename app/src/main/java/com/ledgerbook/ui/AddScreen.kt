@@ -273,6 +273,7 @@ fun AddScreen(
             id = initial?.id ?: 0L,
             type = type,
             refunded = initial?.refunded == true && type == TYPE_EXPENSE,
+            budgetExcluded = initial?.budgetExcluded == true && type == TYPE_EXPENSE,
             amountCents = cents,
             category = category,
             note = note.trim(),

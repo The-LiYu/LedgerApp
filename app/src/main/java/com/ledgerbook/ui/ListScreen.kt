@@ -91,7 +91,9 @@ fun ListScreen(
         if (budget > 0L) {
             BudgetBar(
                 budget = budget,
-                spent = totals.expenseCents,
+                spent = remember(txs) {
+                    txs.sumOf { if (it.isIncome || it.refunded || it.budgetExcluded) 0L else it.amountCents }
+                },
                 remainingDays = remainingDays,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
             )
@@ -120,8 +122,8 @@ fun ListScreen(
     if (tx != null) {
         TxDetailDialog(
             tx = tx,
-            onRefundChange = { refunded ->
-                repo.update(tx.copy(refunded = refunded))
+            onUpdate = { updated ->
+                repo.update(updated)
                 selected = null
                 onChanged()
             },

@@ -49,6 +49,7 @@ class RestApi(
             .build()
         val response = JSONObject(Http.call(client, request))
         check(!tx.refunded || response.has("refunded")) { "服务端不支持退款标记，请先升级服务端" }
+        check(!tx.budgetExcluded || response.has("budget_excluded")) { "服务端不支持排除预算，请先升级服务端" }
         return response.toTx()
     }
 

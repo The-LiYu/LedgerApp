@@ -20,6 +20,32 @@ class RefundTest {
     private val expense = Tx(uuid = "a", day = "2026-01-05", category = "餐饮", amountCents = 800)
 
     @Test
+    fun excludedExpenseStillCountsOnceUnlessRefundedOrDeleted() {
+        LedgerDb(context).use { db ->
+            val repo = LedgerRepo(db)
+            val json = expense.copy(budgetExcluded = true).toJson()
+            repo.mergeRemote(listOf(json.toTx()))
+            json.remove("budget_excluded")
+            assertFalse(json.toTx().budgetExcluded)
+            repo.insert(expense.copy(uuid = "b", amountCents = 100))
+            repo.insert(expense.copy(uuid = "c", type = TYPE_INCOME, budgetExcluded = true))
+            assertFalse(repo.findByUuid("c")!!.budgetExcluded)
+            val excluded = repo.listBudgetExcluded("2026-01").single()
+            assertTrue(repo.listBudgetExcluded("2026-02").isEmpty())
+            assertEquals(Totals(900, 800), repo.totals("2026-01"))
+            assertEquals(-100L, repo.carryover("2026-02"))
+            assertEquals(CatStat("餐饮", 900, 2), repo.categoryStats("2026-01", TYPE_EXPENSE).single())
+            repo.update(excluded.copy(refunded = true))
+            assertTrue(repo.listBudgetExcluded("2026-01").isEmpty())
+            assertEquals(100L, repo.totals(null).expenseCents)
+            repo.update(repo.findByUuid("a")!!.copy(refunded = false))
+            assertEquals("a", repo.listBudgetExcluded("2026-01").single().uuid)
+            repo.delete(excluded.id)
+            assertTrue(repo.listBudgetExcluded("2026-01").isEmpty())
+        }
+    }
+
+    @Test
     fun markAndUndo() {
         LedgerDb(context).use { db ->
             val repo = LedgerRepo(db)

@@ -27,7 +27,8 @@ data class Tx(
     val updatedAt: Long = 0L,
     val deleted: Int = 0,
     val dirty: Int = 0,
-    val refunded: Boolean = false
+    val refunded: Boolean = false,
+    val budgetExcluded: Boolean = false
 ) {
     val isIncome: Boolean get() = type == TYPE_INCOME
 
