@@ -81,6 +81,8 @@ data class Totals(val expenseCents: Long, val incomeCents: Long) {
     val balanceCents: Long get() = incomeCents - expenseCents
 }
 
+private const val EXCLUDED_EXPENSE = "refunded = 0 AND type = $TYPE_EXPENSE AND budget_excluded = 1"
+
 class LedgerRepo(private val helper: LedgerDb) {
 
     fun insert(tx: Tx): Long {
@@ -133,8 +135,8 @@ class LedgerRepo(private val helper: LedgerDb) {
 
     fun listBudgetExcluded(monthPrefix: String): List<Tx> =
         queryRows(
-            "deleted = 0 AND refunded = 0 AND type = ? AND budget_excluded = 1 AND day LIKE ?",
-            arrayOf(TYPE_EXPENSE.toString(), "$monthPrefix%")
+            "deleted = 0 AND $EXCLUDED_EXPENSE AND day LIKE ?",
+            arrayOf("$monthPrefix%")
         )
 
     /** 某个月里某个分类的全部账目（统计页点分类用）。 */
@@ -148,10 +150,13 @@ class LedgerRepo(private val helper: LedgerDb) {
     fun search(query: String, type: Int?): List<Tx> {
         val conditions = mutableListOf("deleted = 0")
         val args = mutableListOf<String>()
-        if (query.isNotBlank()) {
+        val keyword = query.trim()
+        if (keyword == "已排除") {
+            conditions.add(EXCLUDED_EXPENSE)
+        } else if (keyword.isNotEmpty()) {
             conditions.add("(note LIKE ? OR category LIKE ?)")
-            args.add("%${query.trim()}%")
-            args.add("%${query.trim()}%")
+            args.add("%$keyword%")
+            args.add("%$keyword%")
         }
         if (type != null) {
             conditions.add("type = ?")

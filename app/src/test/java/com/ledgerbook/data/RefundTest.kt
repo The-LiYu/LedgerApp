@@ -20,6 +20,25 @@ class RefundTest {
     private val expense = Tx(uuid = "a", day = "2026-01-05", category = "餐饮", amountCents = 800)
 
     @Test
+    fun searchExcludedAcrossMonthsRespectsStatusAndType() {
+        LedgerDb(context).use { db ->
+            val repo = LedgerRepo(db)
+            val excluded = expense.copy(budgetExcluded = true)
+            repo.insert(excluded)
+            repo.insert(excluded.copy(uuid = "b", day = "2026-02-01"))
+            repo.insert(excluded.copy(uuid = "c", refunded = true))
+            repo.delete(repo.insert(excluded.copy(uuid = "d")))
+            repo.insert(expense.copy(uuid = "e", note = "已排除故障"))
+
+            assertEquals(listOf("b", "a"), repo.search(" 已排除 ", null).map { it.uuid })
+            assertTrue(repo.search("已排除", TYPE_INCOME).isEmpty())
+            assertEquals("e", repo.search("故障", null).single().uuid)
+            repo.update(repo.findByUuid("b")!!.copy(budgetExcluded = false))
+            assertEquals("a", repo.search("已排除", TYPE_EXPENSE).single().uuid)
+        }
+    }
+
+    @Test
     fun excludedExpenseStillCountsOnceUnlessRefundedOrDeleted() {
         LedgerDb(context).use { db ->
             val repo = LedgerRepo(db)

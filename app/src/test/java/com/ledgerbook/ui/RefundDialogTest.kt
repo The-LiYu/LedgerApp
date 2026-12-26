@@ -3,9 +3,11 @@ package com.ledgerbook.ui
 import android.content.Context
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.ledgerbook.data.BudgetStore
 import com.ledgerbook.data.LedgerDb
@@ -24,6 +26,26 @@ import java.time.YearMonth
 @Config(sdk = [35], qualifiers = "w400dp-h860dp-xxhdpi")
 class RefundDialogTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun restoringFromExcludedSearchRemovesResult() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        LedgerDb(context).use { db ->
+            val repo = LedgerRepo(db)
+            val tx = Tx(category = "学习", day = "2026-12-25", amountCents = 2997)
+            repo.insert(tx.copy(budgetExcluded = true))
+            repo.insert(tx.copy(category = "餐饮"))
+            val refresh = mutableIntStateOf(0)
+            compose.setContent {
+                SearchScreen(repo, refresh.intValue, onEdit = {}) { refresh.intValue++ }
+            }
+            compose.onNode(hasSetTextAction()).performTextInput("已排除")
+            compose.onNodeWithText("找到 1 笔").assertExists()
+            compose.onNodeWithText("已排除 · 学习").performClick()
+            compose.onNodeWithText("恢复计入预算").performClick()
+            compose.onNodeWithText("找到 0 笔").assertExists()
+        }
+    }
 
     @Test
     fun excludeFromListAndRestoreFromStats() {

@@ -52,7 +52,7 @@ fun SearchScreen(
             onValueChange = { if (it.length <= 30) query = it },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             label = { Text("搜分类或备注") },
-            placeholder = { Text("比如 奶茶、房租") },
+            placeholder = { Text("比如 奶茶、房租、已排除") },
             singleLine = true,
             shape = RoundedCornerShape(14.dp)
         )
