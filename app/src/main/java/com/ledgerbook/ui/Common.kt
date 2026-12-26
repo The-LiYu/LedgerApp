@@ -15,7 +15,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -163,56 +168,82 @@ fun TxDetailDialog(
     onDelete: () -> Unit,
     onClose: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("${emojiOf(tx.category)} ${tx.category}") },
-        text = {
-            Column {
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Dialog(onDismissRequest = onClose) {
+        Surface(shape = RoundedCornerShape(28.dp), color = colors.surface) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                            .background(Color(catColor(tx.category)).copy(alpha = 0.13f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(emojiOf(tx.category), fontSize = 21.sp)
+                    }
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(tx.category, style = type.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(dayLabel(tx.day, withYear = true), style = type.bodySmall, color = colors.onSurfaceVariant)
+                    }
+                    TextButton(onClick = onClose) { Text("关闭", color = colors.onSurfaceVariant) }
+                }
+                Spacer(Modifier.height(16.dp))
                 Text(
-                    text = (if (tx.refunded) "" else if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (tx.type == TYPE_INCOME) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurface
+                    text = (if (tx.refunded) "" else if (tx.isIncome) "+" else "−") + formatMoney(tx.amountCents),
+                    style = type.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        tx.refunded -> colors.onSurfaceVariant
+                        tx.isIncome -> colors.primary
+                        else -> colors.onSurface
+                    }
                 )
-                Spacer(Modifier.height(8.dp))
-                if (tx.refunded) Text("已退款，不计入支出")
-                Text("日期：${dayLabel(tx.day, withYear = true)}", style = MaterialTheme.typography.bodyMedium)
                 if (tx.note.isNotBlank()) {
-                    Text("备注：${tx.note}", style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(tx.note, style = type.bodyMedium, color = colors.onSurfaceVariant)
                 }
                 if (!tx.isIncome) {
-                    Spacer(Modifier.height(16.dp))
-                    if (!tx.refunded) {
-                        Text("排除后仍计入总支出和原分类", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(
-                            onClick = { onUpdate(tx.copy(budgetExcluded = !tx.budgetExcluded)) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(if (tx.budgetExcluded) "恢复计入预算" else "排除预算")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { onUpdate(tx.copy(refunded = !tx.refunded)) },
-                        modifier = Modifier.fillMaxWidth()
+                    Spacer(Modifier.height(20.dp))
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(colors.surfaceVariant.copy(alpha = 0.5f))
                     ) {
-                        Text(if (tx.refunded) "取消退款" else "标记已退款")
+                        if (!tx.refunded) {
+                            DetailAction(
+                                label = if (tx.budgetExcluded) "恢复计入预算" else "排除预算",
+                                hint = if (tx.budgetExcluded) "已排除，仍计入总支出和原分类" else "排除后仍计入总支出和原分类"
+                            ) { onUpdate(tx.copy(budgetExcluded = !tx.budgetExcluded)) }
+                            HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = colors.outlineVariant)
+                        }
+                        DetailAction(
+                            label = if (tx.refunded) "取消退款" else "标记已退款",
+                            hint = if (tx.refunded) "已退款，不计入支出" else "退款后不计入支出"
+                        ) { onUpdate(tx.copy(refunded = !tx.refunded)) }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onEdit) { Text("编辑") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onDelete) {
-                    Text("删除", color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(20.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TextButton(onClick = onDelete) { Text("删除", color = colors.error) }
+                    Button(onClick = onEdit, modifier = Modifier.weight(1f).height(48.dp)) { Text("编辑") }
                 }
-                TextButton(onClick = onClose) { Text("关闭") }
             }
         }
-    )
+    }
+}
+
+@Composable
+private fun DetailAction(label: String, hint: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
 /** 删除前的二次确认，避免误触。 */
