@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -249,38 +249,65 @@ private fun DetailAction(label: String, hint: String, onClick: () -> Unit) {
 /** 删除前的二次确认，避免误触。 */
 @Composable
 fun TxDeleteDialog(tx: Tx, onConfirm: () -> Unit, onCancel: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = { Text("删除这笔账？") },
-        text = {
-            Column {
-                Text(
-                    text = "${emojiOf(tx.category)} ${tx.category}  " +
-                        (if (tx.refunded) "已退款 " else if (tx.isIncome) "+" else "-") + formatMoney(tx.amountCents),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = dayLabel(tx.day, withYear = true) +
-                        if (tx.note.isNotBlank()) " · ${tx.note}" else "",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "删除后会同步到云端，无法恢复。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    val colors = MaterialTheme.colorScheme
+    val type = MaterialTheme.typography
+    Dialog(onDismissRequest = onCancel) {
+        Surface(shape = RoundedCornerShape(28.dp), color = colors.surface) {
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    Text("删除这笔账？", style = type.titleLarge, fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "删除后会同步到云端，无法恢复。",
+                        style = type.bodyMedium,
+                        color = colors.error
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                            .background(colors.surfaceVariant.copy(alpha = 0.5f)).padding(16.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(Color(catColor(tx.category)).copy(alpha = 0.13f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(emojiOf(tx.category), fontSize = 19.sp)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                Text(tx.category, style = type.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(dayLabel(tx.day, withYear = true), style = type.bodySmall, color = colors.onSurfaceVariant)
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            (if (tx.refunded) "已退款 " else if (tx.isIncome) "+" else "−") + formatMoney(tx.amountCents),
+                            style = type.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (tx.isIncome) colors.primary else colors.onSurface
+                        )
+                        if (tx.note.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(tx.note, style = type.bodyMedium, color = colors.onSurfaceVariant)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val button = Modifier.weight(1f).height(48.dp)
+                    Button(
+                        onClick = onCancel,
+                        modifier = button,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceVariant, contentColor = colors.onSurface)
+                    ) { Text("取消") }
+                    Button(
+                        onClick = onConfirm,
+                        modifier = button,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)
+                    ) { Text("删除") }
+                }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("删除", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) { Text("取消") }
         }
-    )
+    }
 }
