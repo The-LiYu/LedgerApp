@@ -75,6 +75,7 @@ import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.model.TYPE_EXPENSE
 import com.ledgerbook.model.TYPE_INCOME
 import com.ledgerbook.model.Tx
+import com.ledgerbook.voice.ParsedVoice
 import com.ledgerbook.voice.parseVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -147,6 +148,24 @@ fun AddScreen(
         onDispose { runCatching { speech?.destroy() } }
     }
 
+    var showSentence by remember { mutableStateOf(false) }
+    fun applyParsed(parsed: ParsedVoice) {
+        type = parsed.type
+        amount = centsToInput(parsed.amountCents)
+        day = parsed.day
+        category = parsed.category
+        note = parsed.note.take(40)
+        focusManager.clearFocus()
+        noteFocused = false
+        Toast.makeText(context, "已填入，核对后点保存", Toast.LENGTH_SHORT).show()
+    }
+    if (showSentence) {
+        SentenceDialog(store, onDismiss = { showSentence = false }) { parsed ->
+            applyParsed(parsed)
+            showSentence = false
+        }
+    }
+
     val applyVoice = rememberUpdatedState<(String) -> Unit> { raw ->
         val expenseCats = store.merged(TYPE_EXPENSE, EXPENSE_CATEGORIES).map { it.name }
         val incomeCats = store.merged(TYPE_INCOME, INCOME_CATEGORIES).map { it.name }
@@ -154,14 +173,7 @@ fun AddScreen(
         if (!parsed.amountFound) {
             Toast.makeText(context, "没听出金额：$raw", Toast.LENGTH_SHORT).show()
         } else {
-            type = parsed.type
-            amount = centsToInput(parsed.amountCents)
-            day = parsed.day
-            category = parsed.category
-            note = parsed.note.take(40)
-            focusManager.clearFocus()
-            noteFocused = false
-            Toast.makeText(context, "已填入，核对后点保存", Toast.LENGTH_SHORT).show()
+            applyParsed(parsed)
         }
     }
 
@@ -332,6 +344,16 @@ fun AddScreen(
             TypeTab("收入", type == TYPE_INCOME, Modifier.weight(1f)) {
                 type = TYPE_INCOME
                 focusManager.clearFocus()
+            }
+            if (initial == null) {
+                TextButton(
+                    enabled = !listening,
+                    onClick = {
+                        focusManager.clearFocus()
+                        noteFocused = false
+                        showSentence = true
+                    }
+                ) { Text("一句话") }
             }
             // 语音记账入口：说一句「昨天午饭花了25」自动填好金额/分类/日期/备注
             Box(

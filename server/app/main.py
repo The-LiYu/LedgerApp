@@ -26,6 +26,8 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Res
 from fastapi.responses import FileResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from .ai import ai_router
+
 DB_PATH = os.environ.get("LEDGER_DB", "/opt/ledger/data/ledger.db")
 TOKEN_FILE = os.environ.get("LEDGER_TOKEN_FILE", "/opt/ledger/token")
 BACKUP_DIR = Path(os.environ.get("LEDGER_BACKUP_DIR", "/opt/ledger/backup"))
@@ -261,6 +263,9 @@ def auth(authorization: Optional[str] = Header(default=None)) -> None:
         if now - int(row[1]) > 60_000:
             conn.execute("UPDATE api_token SET last_used_at=? WHERE id=?", (now, row[0]))
             conn.commit()
+
+
+app.include_router(ai_router(auth))
 
 
 class TxIn(BaseModel):

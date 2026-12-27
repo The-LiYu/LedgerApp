@@ -1,0 +1,28 @@
+[Unit]
+Description=Ledger synthetic category catalog
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/ledger-ai
+LoadCredential=ledger-token:/etc/ledger-ai/token
+Environment=LEDGER_AI_ENABLED=0
+Environment=LEDGER_AI_SERVER_REGION=HK
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/ledger-ai/.venv/bin/uvicorn app.ai:standalone --host 172.18.0.1 --port 3011 --workers 1 --no-access-log --no-proxy-headers --limit-concurrency 24 --timeout-keep-alive 5
+Restart=on-failure
+RestartSec=5
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+# Disabled installation: allow only the local Docker bridge and loopback.
+IPAddressDeny=any
+IPAddressAllow=172.18.0.0/16 localhost
+
+[Install]
+WantedBy=multi-user.target
