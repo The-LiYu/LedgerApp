@@ -6,10 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Scaffold
@@ -25,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.ledgerbook.data.CategoryStore
 import com.ledgerbook.data.LedgerDb
 import com.ledgerbook.data.LedgerRepo
@@ -114,20 +111,15 @@ fun AppRoot(
         }
     }
 
-    // 系统输入法弹出时收起底部导航（本来也被键盘挡住），把空间留给「记一笔」的备注框
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
     Scaffold(
         bottomBar = {
-            if (!imeVisible) {
-                LedgerBottomBar(
-                    selected = tab,
-                    onSelect = { index ->
-                        if (index == TAB_ADD && tab == TAB_ADD) editing = null
-                        tab = index
-                    }
-                )
-            }
+            LedgerBottomBar(
+                selected = tab,
+                onSelect = { index ->
+                    if (index == TAB_ADD && tab == TAB_ADD) editing = null
+                    tab = index
+                }
+            )
         }
     ) { innerPadding ->
         // consumeWindowInsets：告诉下层「Scaffold 的这部分留白已经加过了」，
