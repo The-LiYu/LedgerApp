@@ -1,5 +1,12 @@
 package com.ledgerbook.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,6 +15,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -31,17 +39,21 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+enum class VoiceState { IDLE, LISTENING, RECOGNIZING }
+
 /** 语音录入的共享状态：底部栏长按触发，记账页监听并回填表单。 */
 class VoiceController {
-    var listening by mutableStateOf(false)
+    var state by mutableStateOf(VoiceState.IDLE)
     var partial by mutableStateOf("")
     internal var onStart: (() -> Unit)? = null
     internal var onStop: (() -> Unit)? = null
@@ -111,7 +123,6 @@ private fun BarItem(
 @Composable
 private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> Unit) {
     var suppressTap by remember { mutableStateOf(false) }
-    val listening = voice.listening
     val gesture = if (selected) {
         Modifier.pointerInput(voice) {
             detectTapGestures(
@@ -120,7 +131,8 @@ private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> 
                         suppressTap = false
                         var started = false
                         val longPress = launch {
-                            delay(viewConfiguration.longPressTimeoutMillis)
+                            // 短于系统长按阈值，按住即录，手感更跟手
+                            delay(180L)
                             started = true
                             suppressTap = true
                             voice.start()
@@ -138,6 +150,7 @@ private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> 
     } else {
         Modifier.clickable(onClick = onClick)
     }
+    val onColor = MaterialTheme.colorScheme.onPrimary
     Box(
         modifier = Modifier
             .size(50.dp)
@@ -150,14 +163,10 @@ private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> 
         contentAlignment = Alignment.Center
     ) {
         when {
-            listening -> Text(
-                text = "■",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onPrimary
-            )
+            selected && voice.state == VoiceState.LISTENING -> RecordingIndicator(onColor)
+            selected && voice.state == VoiceState.RECOGNIZING -> RecognizingIndicator(onColor)
             selected -> MicIcon(
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = onColor,
                 modifier = Modifier.size(24.dp)
             )
             else -> Text(
@@ -170,9 +179,86 @@ private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> 
     }
 }
 
+/** 录音中：圆内扩散的水波纹 + 话筒轻微呼吸。 */
+@Composable
+internal fun RecordingIndicator(color: Color, micSize: Dp = 24.dp) {
+    val transition = rememberInfiniteTransition(label = "recording")
+    val wave1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing)),
+        label = "wave1"
+    )
+    val wave2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(1200, delayMillis = 600, easing = FastOutSlowInEasing)
+        ),
+        label = "wave2"
+    )
+    val breathe by transition.animateFloat(
+        initialValue = 0.92f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(
+            tween(500, easing = FastOutSlowInEasing),
+            RepeatMode.Reverse
+        ),
+        label = "breathe"
+    )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val minR = size.minDimension / 2f
+        for (wave in floatArrayOf(wave1, wave2)) {
+            drawCircle(
+                color = color.copy(alpha = (1f - wave) * 0.32f),
+                radius = minR * wave
+            )
+        }
+    }
+    MicIcon(
+        color = color,
+        modifier = Modifier
+            .size(micSize)
+            .graphicsLayer {
+                scaleX = breathe
+                scaleY = breathe
+            }
+    )
+}
+
+/** 识别中：转圈进度弧，告诉用户松手后还在处理。 */
+@Composable
+internal fun RecognizingIndicator(color: Color, indicatorSize: Dp = 26.dp) {
+    val transition = rememberInfiniteTransition(label = "recognizing")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(820, easing = LinearEasing)),
+        label = "spin"
+    )
+    Canvas(modifier = Modifier.size(indicatorSize)) {
+        val stroke = indicatorSize * 0.1f
+        val strokePx = stroke.toPx()
+        drawArc(
+            color = color.copy(alpha = 0.28f),
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = color,
+            startAngle = angle,
+            sweepAngle = 100f,
+            useCenter = false,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+    }
+}
+
 /** 胶囊话筒 + U 形拾音环 + 底座，单色矢量，随主题着色。 */
 @Composable
-private fun MicIcon(color: Color, modifier: Modifier = Modifier) {
+internal fun MicIcon(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height

@@ -52,6 +52,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
@@ -78,6 +79,7 @@ import com.ledgerbook.voice.ParsedVoice
 import com.ledgerbook.voice.parseVoice
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.core.content.ContextCompat
 import java.time.Instant
@@ -137,8 +139,10 @@ fun AddScreen(
     val lastAmount = lastAmountState.value
 
     // ---------- 语音记账：底部栏长按触发 -> 系统 SpeechRecognizer -> 本地规则解析 -> 回填表单 ----------
-    val listening = voice.listening
-    val voicePartial = voice.partial
+    val scope = rememberCoroutineScope()
+    var voiceSession by remember { mutableIntStateOf(0) }
+    // 本轮语音是否已收尾（回填/报错/超时），用于忽略迟到的回调，避免重复填入
+    var voiceSettled by remember { mutableStateOf(false) }
     val speech = remember {
         if (SpeechRecognizer.isRecognitionAvailable(context)) {
             runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
@@ -146,9 +150,10 @@ fun AddScreen(
     }
     DisposableEffect(speech, voice) {
         onDispose {
+            voiceSettled = true
             voice.onStart = null
             voice.onStop = null
-            voice.listening = false
+            voice.state = VoiceState.IDLE
             voice.partial = ""
             runCatching { speech?.destroy() }
         }
@@ -172,16 +177,22 @@ fun AddScreen(
         }
     }
 
-    val applyVoice = rememberUpdatedState<(String) -> Unit> { raw ->
+    fun parseRaw(raw: String): ParsedVoice {
         val expenseCats = store.merged(TYPE_EXPENSE, EXPENSE_CATEGORIES).map { it.name }
         val incomeCats = store.merged(TYPE_INCOME, INCOME_CATEGORIES).map { it.name }
-        val parsed = parseVoice(raw, expenseCats, incomeCats)
+        return parseVoice(raw, expenseCats, incomeCats)
+    }
+
+    fun applyRaw(raw: String) {
+        val parsed = parseRaw(raw)
         if (!parsed.amountFound) {
             Toast.makeText(context, "没听出金额：$raw", Toast.LENGTH_SHORT).show()
         } else {
             applyParsed(parsed)
         }
     }
+
+    val applyVoice = rememberUpdatedState<(String) -> Unit> { raw -> applyRaw(raw) }
 
     val recognitionListener = remember(speech) {
         object : RecognitionListener {
@@ -191,7 +202,9 @@ fun AddScreen(
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onError(error: Int) {
-                voice.listening = false
+                if (voiceSettled) return
+                voiceSettled = true
+                voice.state = VoiceState.IDLE
                 voice.partial = ""
                 when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH -> Toast.makeText(context, "没听清，再说一次", Toast.LENGTH_SHORT).show()
@@ -201,7 +214,9 @@ fun AddScreen(
             }
 
             override fun onResults(results: Bundle?) {
-                voice.listening = false
+                if (voiceSettled) return
+                voiceSettled = true
+                voice.state = VoiceState.IDLE
                 voice.partial = ""
                 val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (!text.isNullOrBlank()) {
@@ -234,12 +249,14 @@ fun AddScreen(
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
         r.setRecognitionListener(recognitionListener)
+        voiceSession += 1
+        voiceSettled = false
+        voice.state = VoiceState.LISTENING
+        voice.partial = ""
         runCatching { r.startListening(intent) }
-            .onSuccess {
-                voice.listening = true
-                voice.partial = ""
-            }
             .onFailure {
+                voiceSettled = true
+                voice.state = VoiceState.IDLE
                 Toast.makeText(context, "启动语音识别失败", Toast.LENGTH_SHORT).show()
             }
     }
@@ -255,7 +272,7 @@ fun AddScreen(
     fun startVoice() {
         focusManager.clearFocus()
         noteFocused = false
-        if (voice.listening) return
+        if (voice.state != VoiceState.IDLE) return
         if (speech == null) {
             Toast.makeText(context, "当前设备没有语音识别服务", Toast.LENGTH_SHORT).show()
             return
@@ -268,9 +285,46 @@ fun AddScreen(
     }
 
     fun stopVoice() {
-        if (!voice.listening) return
-        // stopListening 会把已说的话收尾并在 onResults 里回填表单
+        if (voice.state != VoiceState.LISTENING) return
+        // 松手立刻切到识别中动画，结果回调后回填并回到空闲
+        voice.state = VoiceState.RECOGNIZING
+        val snapshot = voice.partial
+        val session = voiceSession
         runCatching { speech?.stopListening() }
+            .onFailure {
+                voiceSettled = true
+                voice.state = VoiceState.IDLE
+                voice.partial = ""
+                return
+            }
+        // 已有能解析出金额的中间结果：立即回填，不等识别服务收尾
+        if (snapshot.isNotBlank()) {
+            val parsed = parseRaw(snapshot)
+            if (parsed.amountFound) {
+                voiceSettled = true
+                voice.state = VoiceState.IDLE
+                voice.partial = ""
+                runCatching { speech?.cancel() }
+                applyParsed(parsed)
+                return
+            }
+        }
+        // 没拿到可用中间结果时等最终结果，超时兜底，避免一直转圈
+        scope.launch {
+            delay(1800L)
+            if (!voiceSettled && voiceSession == session && voice.state == VoiceState.RECOGNIZING) {
+                voiceSettled = true
+                val raw = voice.partial
+                voice.state = VoiceState.IDLE
+                voice.partial = ""
+                runCatching { speech?.cancel() }
+                if (raw.isNotBlank()) {
+                    applyRaw(raw)
+                } else {
+                    Toast.makeText(context, "没听清，再说一次", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     SideEffect {
@@ -363,7 +417,7 @@ fun AddScreen(
             }
             if (initial == null) {
                 TextButton(
-                    enabled = !listening,
+                    enabled = voice.state == VoiceState.IDLE,
                     onClick = {
                         focusManager.clearFocus()
                         noteFocused = false
@@ -373,10 +427,16 @@ fun AddScreen(
             }
         }
 
-        if (listening) {
+        if (voice.state != VoiceState.IDLE) {
             Spacer(Modifier.height(6.dp))
+            val status = when (voice.state) {
+                VoiceState.RECOGNIZING ->
+                    if (voice.partial.isBlank()) "正在识别…" else "正在识别：${voice.partial}"
+                else ->
+                    if (voice.partial.isBlank()) "正在听…" else "正在听：${voice.partial}"
+            }
             Text(
-                text = if (voicePartial.isBlank()) "正在听…" else "正在听：$voicePartial",
+                text = status,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,

@@ -43,6 +43,7 @@ import com.ledgerbook.ui.SearchScreen
 import com.ledgerbook.ui.SettingsScreen
 import com.ledgerbook.ui.StatScreen
 import com.ledgerbook.ui.VoiceController
+import com.ledgerbook.ui.VoiceOverlay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -113,6 +114,7 @@ fun AppRoot(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
         bottomBar = {
             LedgerBottomBar(
@@ -208,6 +210,9 @@ fun AppRoot(
                 }
             }
         }
+    }
+    // 语音动画浮窗盖在整个主界面（含底部栏）上方
+    VoiceOverlay(voice)
     }
 
     val update = UpdateState.available
