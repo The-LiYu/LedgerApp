@@ -1,7 +1,6 @@
 package com.ledgerbook.ui
 
 import android.content.Context
-import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -11,8 +10,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.ledgerbook.data.CategoryStore
-import com.ledgerbook.data.LedgerDb
-import com.ledgerbook.data.LedgerRepo
 import com.ledgerbook.data.SyncConfig
 import com.ledgerbook.data.SyncConfigStore
 import com.ledgerbook.data.SyncMode
@@ -34,38 +31,6 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "w400dp-h860dp-xxhdpi")
 class SentenceDialogTest {
     @get:Rule val compose = createComposeRule()
-
-    @Test fun sentenceToDraftRequiresSave() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        LedgerDb(context).use { db ->
-            val repo = LedgerRepo(db)
-            val draft = AddDraft()
-            var saved = 0
-            compose.setContent { AddScreen(repo, draft) { saved++ } }
-            fun tap(label: String) = compose.onNodeWithText(label).performClick()
-            tap("一句话")
-            compose.onNode(isToggleable()).assertIsOff()
-            compose.onNode(hasSetTextAction()).performTextInput("昨天午饭花了25元")
-            compose.onNodeWithText("支出 · 餐饮 · ¥25.00").assertExists()
-            tap("取消")
-            compose.waitForIdle()
-            assertEquals("", draft.amount.value)
-            tap("一句话")
-            compose.onNode(isToggleable()).performClick()
-            compose.onNodeWithText("服务访问令牌").assertExists()
-            compose.onNode(isToggleable()).performClick()
-            compose.onNode(hasSetTextAction()).performTextInput("午饭25元")
-            tap("填入草稿")
-            compose.waitForIdle()
-            assertEquals("25", draft.amount.value)
-            assertEquals(0L, repo.totals(null).expenseCents)
-            assertEquals(0, saved)
-            tap("保存")
-            compose.waitForIdle()
-            assertEquals(2500L, repo.totals(null).expenseCents)
-            assertEquals(1, saved)
-        }
-    }
 
     @Test fun classificationRequiresConsentAndFallsBackOnFailure() {
         val context = ApplicationProvider.getApplicationContext<Context>()

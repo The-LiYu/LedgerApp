@@ -159,7 +159,6 @@ fun AddScreen(
         }
     }
 
-    var showSentence by remember { mutableStateOf(false) }
     fun applyParsed(parsed: ParsedVoice) {
         type = parsed.type
         amount = centsToInput(parsed.amountCents)
@@ -170,13 +169,6 @@ fun AddScreen(
         noteFocused = false
         Toast.makeText(context, "已填入，核对后点保存", Toast.LENGTH_SHORT).show()
     }
-    if (showSentence) {
-        SentenceDialog(store, onDismiss = { showSentence = false }) { parsed ->
-            applyParsed(parsed)
-            showSentence = false
-        }
-    }
-
     fun parseRaw(raw: String): ParsedVoice {
         val expenseCats = store.merged(TYPE_EXPENSE, EXPENSE_CATEGORIES).map { it.name }
         val incomeCats = store.merged(TYPE_INCOME, INCOME_CATEGORIES).map { it.name }
@@ -424,16 +416,6 @@ fun AddScreen(
             TypeTab("收入", type == TYPE_INCOME, Modifier.weight(1f)) {
                 type = TYPE_INCOME
                 focusManager.clearFocus()
-            }
-            if (initial == null) {
-                TextButton(
-                    enabled = voice.state == VoiceState.IDLE,
-                    onClick = {
-                        focusManager.clearFocus()
-                        noteFocused = false
-                        showSentence = true
-                    }
-                ) { Text("一句话") }
             }
         }
 
