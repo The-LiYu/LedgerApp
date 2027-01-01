@@ -269,7 +269,14 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="记账本 API", version=VERSION, lifespan=lifespan)
+app = FastAPI(
+    title="记账本 API",
+    version=VERSION,
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 
 def get_db() -> sqlite3.Connection:
@@ -339,9 +346,7 @@ def row_to_dict(r: sqlite3.Row) -> dict[str, Any]:
 
 @app.get("/api/v1/health")
 def health() -> dict[str, Any]:
-    with sqlite3.connect(DB_PATH) as conn:
-        n = conn.execute("SELECT COUNT(*) FROM tx WHERE deleted=0").fetchone()[0]
-    return {"ok": True, "version": VERSION, "records": n, "ts": int(time.time() * 1000)}
+    return {"ok": True}
 
 
 @app.get("/api/v1/sync", response_model=list[TxOut], dependencies=[Depends(auth)])

@@ -14,7 +14,7 @@
 端口只对公网开放 22 / 443，443 交给 nginx 容器做反向代理，把 `/ledger/` 路径转发到 uvicorn。uvicorn 绑在 docker 网桥网关 `172.18.0.1` 上：容器里的 nginx 能连，公网直连 3011 进不来。部署在反向代理后面时设置 `LEDGER_TRUST_PROXY=1`，登录限速才会按 nginx 写入的 `X-Real-IP`（`$remote_addr`）计算；`X-Forwarded-For` 只取最右一跳且必须是合法 IP，不信任客户端可伪造的最左项；nginx 应覆盖 `X-Forwarded-For` 为 `$remote_addr`。直连时保持默认 `0`，避免伪造请求头绕过限速。
 
 ```bash
-# 排查
+# 排查（health 只返回 {"ok":true}，不暴露版本或账目数量）
 systemctl status ledger-api
 sudo journalctl -u ledger-api -n 50 --no-pager
 curl -s https://<你的域名>/ledger/api/v1/health

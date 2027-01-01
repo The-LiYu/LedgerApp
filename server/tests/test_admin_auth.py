@@ -39,6 +39,14 @@ class AdminAuthTest(unittest.TestCase):
                 return line.split(":", 1)[1].strip()
         raise AssertionError("初始密码文件格式不对")
 
+    def test_main_docs_hidden_and_health_minimal(self):
+        with TestClient(main.app) as client:
+            for path in ("/docs", "/redoc", "/openapi.json"):
+                self.assertEqual(404, client.get(path).status_code)
+            response = client.get("/api/v1/health")
+            self.assertEqual(200, response.status_code)
+            self.assertEqual({"ok": True}, response.json())
+
     def test_session_roundtrip_and_tamper(self):
         token = main.make_session("admin", 3)
         self.assertEqual(("admin", 3), main.parse_session(token))
