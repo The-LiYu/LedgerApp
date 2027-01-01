@@ -19,8 +19,7 @@ fun parseVoice(
     raw: String,
     expenseCategories: List<String>,
     incomeCategories: List<String>,
-    today: LocalDate = LocalDate.now(),
-    requireSingleAmount: Boolean = false
+    today: LocalDate = LocalDate.now()
 ): ParsedVoice {
     val text = raw.trim()
     val type = detectType(text)
@@ -33,19 +32,13 @@ fun parseVoice(
     val amountHit = extractAmount(noDate)
     val noAmount = if (amountHit != null) noDate.replaceRange(amountHit.range, " ") else noDate
 
-    // Typed drafts require one unambiguous amount. Keep the speech shortcut permissive.
-    val ambiguous = requireSingleAmount && amountHit != null && (
-        ARABIC_NUMBER.containsMatchIn(noAmount) || BLOCK_PATTERN.containsMatchIn(noAmount) ||
-            JIAO_PATTERN.containsMatchIn(noAmount) ||
-            noDate.getOrNull(amountHit.range.last + 1) in listOf('个', '杯', '次', '份', '笔', '年', '月', '日', '号', '天')
-        )
     return ParsedVoice(
         type = type,
         amountCents = amountHit?.cents ?: 0L,
         category = matchCategory(noDate, cats),
         day = day,
         note = cleanNote(noAmount),
-        amountFound = amountHit != null && amountHit.cents > 0L && !ambiguous
+        amountFound = amountHit != null && amountHit.cents > 0L
     )
 }
 

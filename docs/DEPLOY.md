@@ -35,7 +35,7 @@ sudo nginx -t && sudo nginx -s reload
 
 ## 已搁置的 AI 分类服务（仅存档）
 
-「一句话」入口已移除，主同步服务 `app.main:app` 不再挂载 `/api/v1/ai/*` 路由。`server/app/ai.py`、客户端相关代码及以下独立服务说明仅作将来恢复时参考；搁置期间若线上曾部署 `ledger-ai.service` 或插入 `azure-ai-only.conf` 两条路径，应停用服务并移除对应反代路径。
+「一句话」入口已移除，客户端相关 AI 代码 `SentenceDialog.kt`、`AiCatalog.kt`、`SentenceDraft.kt` 已删除，主同步服务 `app.main:app` 不再挂载 `/api/v1/ai/*` 路由。`server/app/ai.py` 及以下独立服务说明仅作将来恢复时参考；搁置期间若线上曾部署 `ledger-ai.service` 或插入 `azure-ai-only.conf` 两条路径，应停用服务并移除对应反代路径。
 
 「记一笔 → 一句话」使用本地 VoiceParser，输入一笔包含金额的文字即可预览。点「填入草稿」只会替换当前新建表单，核对后点「保存」才写入 SQLite。已有同步行为不变。语音入口仍使用系统语音识别和原有本地规则。
 
