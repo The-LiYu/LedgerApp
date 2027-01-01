@@ -345,6 +345,16 @@ fun AddScreen(
         }
     }
 
+    fun clearDraft() {
+        focusManager.clearFocus()
+        noteFocused = false
+        amount = ""
+        note = ""
+        // 只清金额 / 分类 / 备注，收支页和日期保持不变；分类回到当前收支的默认第一个
+        val list = store.merged(type, if (type == TYPE_EXPENSE) EXPENSE_CATEGORIES else INCOME_CATEGORIES)
+        category = list.first().name
+    }
+
     fun save() {
         val cents = parseCents(amount)
         if (cents <= 0L) {
@@ -673,21 +683,41 @@ fun AddScreen(
                 }
                 Spacer(Modifier.height(4.dp))
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable { save() },
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = if (initial == null) "保存" else "保存修改",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Box(
+                    modifier = Modifier
+                        .weight(3f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable { save() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (initial == null) "保存" else "保存修改",
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clickable { clearDraft() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "清除",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                }
             }
             Spacer(Modifier.height(4.dp))
         }
