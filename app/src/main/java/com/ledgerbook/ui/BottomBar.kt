@@ -1,5 +1,6 @@
 package com.ledgerbook.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -24,7 +25,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,15 +149,72 @@ private fun AddCircle(selected: Boolean, voice: VoiceController, onClick: () -> 
             .then(gesture),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = when {
-                listening -> "■"
-                selected -> "🎤"
-                else -> "＋"
-            },
-            fontSize = if (listening) 20.sp else if (selected) 21.sp else 24.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) MaterialTheme.colorScheme.onPrimary else Color(0xFF6B4B1E)
+        when {
+            listening -> Text(
+                text = "■",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onPrimary
+            )
+            selected -> MicIcon(
+                color = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(24.dp)
+            )
+            else -> Text(
+                text = "＋",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color(0xFF6B4B1E)
+            )
+        }
+    }
+}
+
+/** 胶囊话筒 + U 形拾音环 + 底座，单色矢量，随主题着色。 */
+@Composable
+private fun MicIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.1f
+        // 话筒头：竖向胶囊
+        val capW = w * 0.36f
+        val capH = h * 0.58f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset((w - capW) / 2f, h * 0.08f),
+            size = Size(capW, capH),
+            cornerRadius = CornerRadius(capW / 2f)
+        )
+        // U 形拾音环
+        val arcW = w * 0.68f
+        val arcH = h * 0.46f
+        val arcTop = h * 0.28f
+        drawArc(
+            color = color,
+            startAngle = 0f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset((w - arcW) / 2f, arcTop),
+            size = Size(arcW, arcH),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        // 竖杆与底座
+        val cx = w / 2f
+        val arcBottom = arcTop + arcH
+        drawLine(
+            color = color,
+            start = Offset(cx, arcBottom),
+            end = Offset(cx, h * 0.92f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = color,
+            start = Offset(w * 0.22f, h * 0.92f),
+            end = Offset(w * 0.78f, h * 0.92f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
         )
     }
 }
