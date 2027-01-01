@@ -53,8 +53,9 @@ class AiTest(unittest.TestCase):
     def test_real_router_and_region_gate(self):
         with patch.dict(os.environ, LEDGER_AI_SERVER_REGION="HK"):
             with closing(TestClient(main.app)) as client:
-                self.assertEqual(client.post(PATH, content=BODY).status_code, 401)
-                self.assertEqual(client.post(PATH, headers=HEADERS, content=BODY).status_code, 503)
+                self.assertEqual(client.get("/api/v1/ai/health").status_code, 404)
+                self.assertEqual(client.post(PATH, content=BODY).status_code, 404)
+                self.assertEqual(client.post(PATH, headers=HEADERS, content=BODY).status_code, 404)
         for name in ENV:
             with patch.dict(os.environ, {name: ""}):
                 self.assertIsNone(ai.configured_key())

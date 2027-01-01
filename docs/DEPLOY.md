@@ -33,7 +33,9 @@ sudo nginx -t && sudo nginx -s reload
 
 仓库里对应的产物：`server/deploy/ledger-api.azure.service`（systemd 单元）、`server/deploy/azure-nginx-location.conf`（nginx 443 server 块的反代片段）、`server/deploy/backup.sh` + `server/deploy/ledger-backup.cron`（每日备份与定时条目）。
 
-## 一句话记账和可选 AI 分类
+## 已搁置的 AI 分类服务（仅存档）
+
+「一句话」入口已移除，主同步服务 `app.main:app` 不再挂载 `/api/v1/ai/*` 路由。`server/app/ai.py`、客户端相关代码及以下独立服务说明仅作将来恢复时参考；搁置期间若线上曾部署 `ledger-ai.service` 或插入 `azure-ai-only.conf` 两条路径，应停用服务并移除对应反代路径。
 
 「记一笔 → 一句话」使用本地 VoiceParser，输入一笔包含金额的文字即可预览。点「填入草稿」只会替换当前新建表单，核对后点「保存」才写入 SQLite。已有同步行为不变。语音入口仍使用系统语音识别和原有本地规则。
 
@@ -61,7 +63,7 @@ sudo nginx -t && sudo nginx -s reload
 
 ### 仅部署分类接口
 
-已有同步服务直接使用 `app.main:app`，复用现有鉴权和 HTTPS 反代。若旧同步服务已下线，使用独立实例，避免重新开放同步、后台或账本路径。
+主同步服务 `app.main:app` 不再挂载 AI 路由。恢复时使用独立实例 `app.ai:standalone`，避免向同步服务重新开放 AI 路径；若旧同步服务已下线，同样使用独立实例。
 
 1. 核实端口空闲和 Docker 网桥地址，备份 Nginx、相关防火墙配置及已有服务文件。把 `app/ai.py` 放入 `/opt/ledger-ai/app/`，以独立虚拟环境 `/opt/ledger-ai/.venv` 安装 `requirements.txt`。无需 SQLite 或管理员账户。
 2. 在仅 root 可读的 `/etc/ledger-ai/token` 中安全生成独立随机 Bearer 令牌（目录 0700，文件 0600），由 systemd LoadCredential 传入。安装 `server/deploy/ledger-ai.service`，核实地区配置。示例针对未开放地区，禁用 Gemini 并限制网络仅能访问本地网桥和回环。
