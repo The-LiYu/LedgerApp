@@ -11,6 +11,29 @@ from app import main  # noqa: E402
 
 
 class RefundTest(unittest.TestCase):
+    def test_sync_write_field_bounds(self):
+        path = Path(tempfile.mkdtemp(prefix="bounds-")) / "ledger.db"
+        with patch.object(main, "DB_PATH", str(path)), patch.object(main, "read_token", return_value="test"):
+            main.init_db()
+            client = TestClient(main.app, base_url="http://testserver/api/v1/")
+            client.headers["Authorization"] = "Bearer test"
+            base = dict(uuid="a", type=0, amount=800, category="餐饮", day="2026-01-05")
+            self.assertEqual(422, client.post("tx", json=dict(base, uuid="x" * 37)).status_code)
+            self.assertEqual(422, client.post("tx", json=dict(base, amount=100_000_000_000)).status_code)
+            self.assertEqual(200, client.post("tx", json=dict(base, amount=99_999_999_999)).status_code)
+            future = int(main.time.time() * 1000) + main.MAX_FUTURE_SKEW_MS + 1000
+            self.assertEqual(422, client.post("tx", json=dict(base, updated_at=future)).status_code)
+            self.assertEqual(422, client.post("tx", json=dict(base, created_at=future)).status_code)
+            self.assertEqual(422, client.post("tx", json=dict(base, updated_at=-1)).status_code)
+            past = int(main.time.time() * 1000) - 1000
+            self.assertEqual(200, client.post("tx", json=dict(base, updated_at=past)).status_code)
+            self.assertEqual(422, client.put("settings", json={
+                "settings": "{}", "updated_at": future,
+            }).status_code)
+            self.assertEqual(200, client.put("settings", json={
+                "settings": "{}", "updated_at": past,
+            }).status_code)
+
     def test_budget_exclusion_preserves_expense_and_category(self):
         path = Path(tempfile.mkdtemp(prefix="budget-")) / "ledger.db"
         with patch.object(main, "DB_PATH", str(path)), patch.object(main, "read_token", return_value="test"):

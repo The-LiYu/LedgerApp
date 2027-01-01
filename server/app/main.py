@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 DB_PATH = os.environ.get("LEDGER_DB", "/opt/ledger/data/ledger.db")
 TOKEN_FILE = os.environ.get("LEDGER_TOKEN_FILE", "/opt/ledger/token")
@@ -41,6 +41,7 @@ COOKIE_NAME = "ledger_admin"
 SESSION_HOURS = 12
 PBKDF2_ITERS = 200_000
 BACKUP_RE = re.compile(r"^ledger-\d{8}-\d{6}\.db\.gz$")
+MAX_FUTURE_SKEW_MS = 5 * 60 * 1000
 LOGIN_WINDOW = 300
 LOGIN_MAX_FAILS = 5
 LOGIN_MAX_KEYS = 4096
@@ -314,16 +315,23 @@ def auth(authorization: Optional[str] = Header(default=None)) -> None:
 
 
 class TxIn(BaseModel):
-    uuid: str = Field(default="")
+    uuid: str = Field(default="", max_length=36)
     type: int = Field(ge=0, le=1)
-    amount: int = Field(gt=0, description="金额，单位：分")
+    amount: int = Field(gt=0, le=99_999_999_999, description="金额，单位：分")
     category: str = Field(min_length=1, max_length=20)
     note: str = Field(default="", max_length=60)
     day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
-    created_at: int = 0
-    updated_at: int = 0
+    created_at: int = Field(default=0, ge=0)
+    updated_at: int = Field(default=0, ge=0)
     refunded: Optional[bool] = None
     budget_excluded: Optional[bool] = None
+
+    @field_validator("created_at", "updated_at")
+    @classmethod
+    def _not_future(cls, value: int) -> int:
+        if value > int(time.time() * 1000) + MAX_FUTURE_SKEW_MS:
+            raise ValueError("timestamp too far in the future")
+        return value
 
 
 class TxOut(BaseModel):
@@ -471,6 +479,13 @@ class SettingsIn(BaseModel):
 
     settings: str = Field(min_length=1, max_length=200_000)
     updated_at: int = Field(default=0, ge=0)
+
+    @field_validator("updated_at")
+    @classmethod
+    def _not_future(cls, value: int) -> int:
+        if value > int(time.time() * 1000) + MAX_FUTURE_SKEW_MS:
+            raise ValueError("timestamp too far in the future")
+        return value
 
 
 @app.get("/api/v1/settings", dependencies=[Depends(auth)])
