@@ -4,13 +4,16 @@ package com.ledgerbook.net
 fun versionParts(version: String): List<Int> =
     version.trim().removePrefix("v").substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
 
-fun isNewerVersion(remote: String, current: String): Boolean {
-    val r = versionParts(remote)
-    val c = versionParts(current)
-    for (i in 0 until maxOf(r.size, c.size)) {
-        val rv = r.getOrElse(i) { 0 }
-        val cv = c.getOrElse(i) { 0 }
-        if (rv != cv) return rv > cv
+fun compareVersions(a: String, b: String): Int {
+    val av = versionParts(a)
+    val bv = versionParts(b)
+    for (i in 0 until maxOf(av.size, bv.size)) {
+        val x = av.getOrElse(i) { 0 }
+        val y = bv.getOrElse(i) { 0 }
+        if (x != y) return x.compareTo(y)
     }
-    return false
+    return 0
 }
+
+fun isNewerVersion(remote: String, current: String): Boolean =
+    compareVersions(remote, current) > 0

@@ -1,5 +1,6 @@
 package com.ledgerbook.net
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,5 +25,11 @@ class UpdateVersionTest {
     @Test fun prereleaseSuffixIgnored() {
         assertFalse(isNewerVersion("v2.4.0-rc1", "2.4.0"))
         assertTrue(isNewerVersion("v2.4.1-rc1", "2.4.0"))
+    }
+
+    @Test fun compareVersionsOrdersCandidates() {
+        assertTrue(compareVersions("v3.4.0", "3.3.9") > 0)
+        assertTrue(compareVersions("3.3.0", "v3.4.0") < 0)
+        assertEquals(0, compareVersions("v3.4", "3.4.0"))
     }
 }

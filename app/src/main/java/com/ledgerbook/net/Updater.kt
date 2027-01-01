@@ -2,7 +2,10 @@ package com.ledgerbook.net
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -11,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import com.ledgerbook.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,6 +22,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 
 data class UpdateRelease(
     val tag: String,
@@ -53,6 +58,10 @@ object UpdateManager {
     private const val UPDATES_DIR = "updates"
     private const val PREFS = "ledger_update"
     private const val KEY_AUTO_CHECK = "auto_check"
+    // 固定 release signing certificate 的 SHA-256，镜像只负责传输。
+    private const val RELEASE_CERT_SHA256 =
+        "0971a35039f440c0c86254081bbb73b8f5a362463e95e968a59795b57f05db1c"
+    private val SAFE_NAME = Regex("""[A-Za-z0-9][A-Za-z0-9._-]*""")
 
     /** 默认开启：启动 App 时自动检查并下载新版本。 */
     fun autoCheckEnabled(context: Context): Boolean = context.applicationContext
@@ -75,8 +84,7 @@ object UpdateManager {
         UpdateState.upToDate = false
         try {
             var lastError: Exception? = null
-            var upToDate = false
-            var sawNewer = false
+            val releases = mutableListOf<UpdateRelease>()
             for (source in SOURCES) {
                 try {
                     val release = withContext(Dispatchers.IO) { fetchLatest(source) }
@@ -84,17 +92,33 @@ object UpdateManager {
                         if (lastError == null) lastError = IOException("最新版本没有找到 APK 文件")
                         continue
                     }
-                    if (!isNewerVersion(release.version, BuildConfig.VERSION_NAME)) {
-                        if (!sawNewer) upToDate = true
-                        break
-                    }
-                    sawNewer = true
-                    UpdateState.available = release
-                    UpdateState.upToDate = false
-
+                    releases += release
+                } catch (e: Exception) {
+                    lastError = e
+                }
+            }
+            // 不信任任一镜像的「已是最新」，查询全部源后选最高版本，并按版本从高到低逐个校验。
+            val candidates = releases
+                .filter { isNewerVersion(it.version, BuildConfig.VERSION_NAME) }
+                .distinctBy { Triple(it.version, it.tag, it.apkUrls) }
+                .sortedWith { a, b -> compareVersions(b.version, a.version) }
+            if (candidates.isEmpty()) {
+                UpdateState.available = null
+                UpdateState.apk = null
+                if (releases.isNotEmpty()) {
+                    UpdateState.upToDate = true
+                } else {
+                    UpdateState.error = lastError?.message ?: lastError?.javaClass?.simpleName
+                }
+                return
+            }
+            for (release in candidates) {
+                try {
                     val cached = withContext(Dispatchers.IO) { cachedApk(app, release) }
                     if (cached != null) {
+                        UpdateState.available = release
                         UpdateState.apk = cached
+                        UpdateState.upToDate = false
                         UpdateState.promptVisible = true
                         return
                     }
@@ -108,7 +132,9 @@ object UpdateManager {
                                 handler.post { UpdateState.progress = percent }
                             }
                         }
+                        UpdateState.available = release
                         UpdateState.apk = file
+                        UpdateState.upToDate = false
                         UpdateState.promptVisible = true
                         return
                     } finally {
@@ -122,11 +148,7 @@ object UpdateManager {
             }
             UpdateState.available = null
             UpdateState.apk = null
-            if (upToDate) {
-                UpdateState.upToDate = true
-            } else {
-                UpdateState.error = lastError?.message ?: lastError?.javaClass?.simpleName
-            }
+            UpdateState.error = lastError?.message ?: lastError?.javaClass?.simpleName
         } catch (e: Exception) {
             UpdateState.error = e.message ?: e.javaClass.simpleName
         } finally {
@@ -140,6 +162,12 @@ object UpdateManager {
 
     fun install(context: Context, file: File) {
         val app = context.applicationContext
+        val release = UpdateState.available
+        if (release == null || !file.exists() || !verifyApk(app, file, release)) {
+            UpdateState.promptVisible = false
+            Toast.makeText(app, "更新包校验失败，已取消安装", Toast.LENGTH_LONG).show()
+            return
+        }
         if (!app.packageManager.canRequestPackageInstalls()) {
             Toast.makeText(app, "请允许「记账本」安装未知应用后返回重试", Toast.LENGTH_LONG).show()
             val settings = Intent(
@@ -170,15 +198,17 @@ object UpdateManager {
         val body = Http.call(Http.client(false), builder.build())
         val json = JSONObject(body)
         val tag = json.optString("tag_name", "").trim()
+        if (tag.isEmpty() || tag.length > 64 || tag.contains("..") || !SAFE_NAME.matches(tag)) return null
         val version = tag.removePrefix("v")
-        if (version.isEmpty()) return null
+        if (version.isEmpty() || version.length > 32 || !SAFE_NAME.matches(version)) return null
         val assets = json.optJSONArray("assets") ?: return null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
-            if (!name.endsWith(".apk", ignoreCase = true)) continue
+            if (!name.endsWith(".apk", ignoreCase = true) || name.contains('/') ||
+                name.contains('\\') || name.contains("..")) continue
             val url = asset.optString("browser_download_url", "")
-            if (url.startsWith("https://")) {
+            if (url.startsWith("https://github.com/")) {
                 return UpdateRelease(
                     tag = tag,
                     version = version,
@@ -199,10 +229,10 @@ object UpdateManager {
 
     private fun cachedApk(context: Context, release: UpdateRelease): File? {
         val file = targetFile(context, release)
-        if (file.exists() && file.length() > 0L) return file
-        updatesDir(context).listFiles()
-            ?.filter { it.name != file.name && it.name.endsWith(".apk") }
-            ?.forEach { it.delete() }
+        if (file.exists() && file.length() > 0L) {
+            if (verifyApk(context, file, release)) return file
+            file.delete()
+        }
         return null
     }
 
@@ -261,9 +291,55 @@ object UpdateManager {
             part.copyTo(target, overwrite = true)
             part.delete()
         }
+        if (!verifyApk(context, target, release)) {
+            target.delete()
+            throw IOException("更新包签名或版本校验失败")
+        }
         updatesDir(context).listFiles()
             ?.filter { it.name != target.name && it.name.endsWith(".apk") }
             ?.forEach { it.delete() }
         return target
+    }
+
+    @Suppress("DEPRECATION")
+    private fun archiveInfo(pm: PackageManager, file: File): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pm.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            pm.getPackageArchiveInfo(file.absolutePath, PackageManager.GET_SIGNATURES)
+        }
+
+    @Suppress("DEPRECATION")
+    private fun signerDigests(info: PackageInfo): List<String> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signing = info.signingInfo ?: return emptyList()
+            val certs = if (signing.hasMultipleSigners()) {
+                signing.apkContentsSigners
+            } else {
+                signing.signingCertificateHistory
+            }
+            return certs?.map { sha256Hex(it.toByteArray()) } ?: emptyList()
+        }
+        val sigs = info.signatures ?: return emptyList()
+        return sigs.map { sha256Hex(it.toByteArray()) }
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { b ->
+            val v = b.toInt() and 0xFF
+            if (v < 16) "0" + v.toString(16) else v.toString(16)
+        }
+
+    private fun verifyApk(context: Context, file: File, release: UpdateRelease): Boolean {
+        val app = context.applicationContext
+        val pm = app.packageManager
+        val info = archiveInfo(pm, file) ?: return false
+        if (info.packageName != app.packageName) return false
+        if (info.versionName != release.version) return false
+        val current = runCatching {
+            PackageInfoCompat.getLongVersionCode(pm.getPackageInfo(app.packageName, 0))
+        }.getOrNull() ?: return false
+        if (PackageInfoCompat.getLongVersionCode(info) <= current) return false
+        return signerDigests(info).any { it == RELEASE_CERT_SHA256 }
     }
 }
