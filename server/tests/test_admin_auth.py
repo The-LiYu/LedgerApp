@@ -15,6 +15,7 @@ os.environ["LEDGER_INITIAL_PW"] = str(TMP / "admin-initial-password")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
+from starlette.requests import Request  # noqa: E402
 
 from app import main  # noqa: E402
 
@@ -25,6 +26,10 @@ class AdminAuthTest(unittest.TestCase):
         main.DB_PATH = str(TMP / f"{name}.db")
         main.INITIAL_PW_FILE = TMP / f"{name}-initial-password"
         main.LOGIN_FAILS.clear()
+        self._trust_proxy = main.TRUST_PROXY
+
+    def tearDown(self):
+        main.TRUST_PROXY = self._trust_proxy
 
     def _initial_password(self) -> str:
         text = main.INITIAL_PW_FILE.read_text(encoding="utf-8")
@@ -85,6 +90,52 @@ class AdminAuthTest(unittest.TestCase):
         main.LOGIN_FAILS["old"] = [0.0]
         main._prune_login_fails(main.time.time())
         self.assertNotIn("old", main.LOGIN_FAILS)
+
+    def _request(self, headers=None, client=("10.0.0.1", 1234)):
+        return Request({
+            "type": "http",
+            "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
+            "client": client,
+        })
+
+    def test_proxy_ip_ignores_spoofed_forwarded_for_left(self):
+        main.TRUST_PROXY = True
+        self.assertEqual(
+            "203.0.113.5",
+            main._client_ip(self._request({
+                "X-Real-IP": "203.0.113.5",
+                "X-Forwarded-For": "1.2.3.4, 203.0.113.5",
+            })),
+        )
+        self.assertEqual(
+            "203.0.113.5",
+            main._client_ip(self._request({"X-Forwarded-For": "1.2.3.4, 203.0.113.5"})),
+        )
+        self.assertEqual(
+            "198.51.100.9",
+            main._client_ip(self._request({
+                "X-Real-IP": "not-an-ip",
+                "X-Forwarded-For": "198.51.100.9, not-an-ip",
+            })),
+        )
+        self.assertEqual(
+            "10.0.0.1",
+            main._client_ip(self._request({
+                "X-Real-IP": "not-an-ip",
+                "X-Forwarded-For": "not-an-ip",
+            })),
+        )
+
+    def test_login_fail_table_is_bounded(self):
+        old_limit = main.LOGIN_MAX_KEYS
+        main.LOGIN_MAX_KEYS = 2
+        try:
+            for ip in ("1.1.1.1", "2.2.2.2", "3.3.3.3"):
+                main._record_login_fail(ip, 1000.0)
+            self.assertEqual(2, len(main.LOGIN_FAILS))
+            self.assertNotIn("1.1.1.1", main.LOGIN_FAILS)
+        finally:
+            main.LOGIN_MAX_KEYS = old_limit
 
 
 if __name__ == "__main__":

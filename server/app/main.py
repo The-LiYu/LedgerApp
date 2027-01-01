@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import os
 import re
 import secrets
@@ -43,7 +44,8 @@ PBKDF2_ITERS = 200_000
 BACKUP_RE = re.compile(r"^ledger-\d{8}-\d{6}\.db\.gz$")
 LOGIN_WINDOW = 300
 LOGIN_MAX_FAILS = 5
-# 只有部署在可信反向代理后面时才信任 X-Forwarded-For；直连时用连接地址
+LOGIN_MAX_KEYS = 4096
+# 只有部署在可信反向代理后面时才读取代理写入的客户端 IP；直连时用连接地址
 TRUST_PROXY = os.environ.get("LEDGER_TRUST_PROXY", "0") == "1"
 LOGIN_FAILS: dict[str, list[float]] = {}
 
@@ -476,11 +478,27 @@ class EnabledIn(BaseModel):
     enabled: bool
 
 
+def _valid_ip(value: str) -> str:
+    candidate = value.strip()
+    if not candidate or len(candidate) > 64:
+        return ""
+    try:
+        return str(ipaddress.ip_address(candidate))
+    except ValueError:
+        return ""
+
+
 def _client_ip(request: Request) -> str:
     if TRUST_PROXY:
+        # nginx 用 $remote_addr 覆盖 X-Real-IP；XFF 从左到右可被客户端伪造，只取最右一跳。
+        real = _valid_ip(request.headers.get("x-real-ip", ""))
+        if real:
+            return real
         fwd = request.headers.get("x-forwarded-for", "")
-        if fwd:
-            return fwd.split(",")[0].strip()
+        for hop in reversed(fwd.split(",")):
+            parsed = _valid_ip(hop)
+            if parsed:
+                return parsed
     return request.client.host if request.client else "?"
 
 
@@ -491,6 +509,20 @@ def _prune_login_fails(now: float) -> None:
             LOGIN_FAILS[ip] = hits
         else:
             del LOGIN_FAILS[ip]
+    while len(LOGIN_FAILS) > LOGIN_MAX_KEYS:
+        LOGIN_FAILS.pop(next(iter(LOGIN_FAILS)))
+
+
+def _record_login_fail(ip: str, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    _prune_login_fails(now)
+    hits = LOGIN_FAILS.get(ip)
+    if hits is not None:
+        hits.append(now)
+        return
+    while len(LOGIN_FAILS) >= LOGIN_MAX_KEYS:
+        LOGIN_FAILS.pop(next(iter(LOGIN_FAILS)))
+    LOGIN_FAILS[ip] = [now]
 
 
 def _check_login_rate(ip: str) -> None:
@@ -525,7 +557,7 @@ def admin_login(payload: LoginIn, request: Request, response: Response) -> dict[
             (payload.username,),
         ).fetchone()
     if row is None or not verify_password(payload.password, row[1], row[0]):
-        LOGIN_FAILS.setdefault(ip, []).append(time.time())
+        _record_login_fail(ip)
         raise HTTPException(status_code=401, detail="用户名或密码不对")
     LOGIN_FAILS.pop(ip, None)
     set_session_cookie(request, response, payload.username, row[2])
