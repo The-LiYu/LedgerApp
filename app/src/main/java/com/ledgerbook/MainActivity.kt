@@ -42,6 +42,7 @@ import com.ledgerbook.ui.MonthPager
 import com.ledgerbook.ui.SearchScreen
 import com.ledgerbook.ui.SettingsScreen
 import com.ledgerbook.ui.StatScreen
+import com.ledgerbook.ui.VoiceController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,6 +88,7 @@ fun AppRoot(
     var editing by remember { mutableStateOf<Tx?>(null) }
     val newDraft = remember { AddDraft() }
     val activeDraft = editing?.let { remember(it) { AddDraft(it) } } ?: newDraft
+    val voice = remember { VoiceController() }
 
     val scope = rememberCoroutineScope()
     val syncNow: () -> Unit = {
@@ -115,6 +117,7 @@ fun AppRoot(
         bottomBar = {
             LedgerBottomBar(
                 selected = tab,
+                voice = voice,
                 onSelect = { index ->
                     if (index == TAB_ADD && tab == TAB_ADD) editing = null
                     tab = index
@@ -195,7 +198,7 @@ fun AppRoot(
                     onThemeModeChange = onThemeModeChange
                 )
 
-                else -> AddScreen(repo = repo, draft = activeDraft) {
+                else -> AddScreen(repo = repo, draft = activeDraft, voice = voice) {
                     // 保存后留在记账页，方便接着记下一笔；编辑完则回到新建状态
                     refresh += 1
                     editing = null
