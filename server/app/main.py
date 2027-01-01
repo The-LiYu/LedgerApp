@@ -22,6 +22,7 @@ import uuid as uuidlib
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, RedirectResponse
@@ -212,13 +213,53 @@ def set_session_cookie(request: Request, response: Response, username: str, vers
     )
 
 
+def _expected_scheme(request: Request) -> str:
+    if TRUST_PROXY:
+        proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        if proto in ("http", "https"):
+            return proto
+    return request.url.scheme.lower()
+
+
+def _origin_parts(value: str) -> Optional[tuple[str, str, int]]:
+    try:
+        parsed = urlsplit(value.strip())
+        if parsed.scheme not in ("http", "https") or not parsed.hostname:
+            return None
+        if parsed.username is not None or parsed.password is not None:
+            return None
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    default_port = 443 if scheme == "https" else 80
+    return scheme, parsed.hostname.lower(), port if port is not None else default_port
+
+
+def _host_parts(value: str) -> Optional[tuple[str, int]]:
+    try:
+        parsed = urlsplit("//" + value.strip())
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            return None
+        if parsed.username is not None or parsed.password is not None or not parsed.hostname:
+            return None
+        return parsed.hostname.lower(), parsed.port if parsed.port is not None else -1
+    except ValueError:
+        return None
+
+
 def guard_origin(request: Request) -> None:
     """带 cookie 的写操作只接受同源请求，挡掉跨站表单。"""
-    origin = request.headers.get("origin") or request.headers.get("referer") or ""
-    if not origin:
-        return
-    host = request.headers.get("host", "")
-    if host and host not in origin:
+    source = request.headers.get("origin") or request.headers.get("referer") or ""
+    origin = _origin_parts(source)
+    host = _host_parts(request.headers.get("host", ""))
+    if origin is None or host is None:
+        raise HTTPException(status_code=403, detail="跨站请求已拒绝")
+    scheme, origin_host, origin_port = origin
+    expected_scheme = _expected_scheme(request)
+    host_name, host_port = host
+    expected_port = host_port if host_port != -1 else (443 if expected_scheme == "https" else 80)
+    if scheme != expected_scheme or origin_host != host_name or origin_port != expected_port:
         raise HTTPException(status_code=403, detail="跨站请求已拒绝")
 
 

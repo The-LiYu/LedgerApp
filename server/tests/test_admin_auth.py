@@ -14,6 +14,7 @@ os.environ["LEDGER_INITIAL_PW"] = str(TMP / "admin-initial-password")
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from fastapi import HTTPException  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.requests import Request  # noqa: E402
 
@@ -94,6 +95,12 @@ class AdminAuthTest(unittest.TestCase):
     def _request(self, headers=None, client=("10.0.0.1", 1234)):
         return Request({
             "type": "http",
+            "method": "POST",
+            "scheme": "http",
+            "server": ("testserver", 80),
+            "path": "/admin/api/login",
+            "query_string": b"",
+            "root_path": "",
             "headers": [(k.lower().encode(), v.encode()) for k, v in (headers or {}).items()],
             "client": client,
         })
@@ -136,6 +143,38 @@ class AdminAuthTest(unittest.TestCase):
             self.assertNotIn("1.1.1.1", main.LOGIN_FAILS)
         finally:
             main.LOGIN_MAX_KEYS = old_limit
+
+    def test_guard_origin_requires_exact_origin(self):
+        main.TRUST_PROXY = False
+        for headers in (
+            {"host": "testserver", "origin": "http://testserver"},
+            {"host": "testserver", "origin": "http://testserver:80"},
+            {"host": "testserver", "referer": "http://testserver/admin/"},
+        ):
+            main.guard_origin(self._request(headers))
+        for headers in (
+            {"host": "testserver"},
+            {"host": "testserver", "origin": "http://testserver.evil.com"},
+            {"host": "testserver", "origin": "https://testserver"},
+            {"host": "testserver", "origin": "http://testserver:8080"},
+            {"host": "testserver", "origin": "null"},
+            {"host": "testserver", "origin": "http://user@testserver"},
+        ):
+            with self.assertRaises(HTTPException) as ctx:
+                main.guard_origin(self._request(headers))
+            self.assertEqual(403, ctx.exception.status_code)
+
+    def test_guard_origin_uses_forwarded_protocol_behind_proxy(self):
+        main.TRUST_PROXY = True
+        headers = {
+            "host": "ledger.example.com",
+            "x-forwarded-proto": "https",
+            "origin": "https://ledger.example.com",
+        }
+        main.guard_origin(self._request(headers))
+        with self.assertRaises(HTTPException) as ctx:
+            main.guard_origin(self._request({**headers, "origin": "http://ledger.example.com"}))
+        self.assertEqual(403, ctx.exception.status_code)
 
 
 if __name__ == "__main__":
